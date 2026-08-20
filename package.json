@@ -1,5 +1,5 @@
 {
-  "name": "@engine/evidence",
+  "name": "evidence-capture",
   "version": "0.1.0",
   "private": false,
   "bin": { "evidence": "dist/cli.js" },
