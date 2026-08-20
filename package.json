@@ -1,0 +1,24 @@
+{
+  "name": "@engine/evidence",
+  "version": "0.1.0",
+  "private": false,
+  "bin": { "evidence": "dist/cli.js" },
+  "scripts": {
+    "build": "tsc",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "ansi-to-html": "^0.7.2",
+    "micromatch": "^4.0.8",
+    "playwright": "^1.62.1",
+    "simple-git": "^3.27.0",
+    "zod": "^3.23.8"
+  },
+  "devDependencies": {
+    "@types/micromatch": "^4.0.9",
+    "@types/node": "^20.14.0",
+    "typescript": "^5.5.0",
+    "vitest": "^2.0.0"
+  }
+}
