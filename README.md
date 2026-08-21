@@ -31,6 +31,26 @@ evidence capture   # run each command, render, write manifests
 evidence verify    # fail if code changed and evidence did not
 ```
 
+`lint` is the gate between capture and publish. The other commands guarantee
+that artifacts on disk are real; they guarantee nothing about what ends up
+embedded in a post. So every image a post references must either resolve to a
+captured artifact with a manifest, or be declared by the author:
+
+```yaml
+---
+images:
+  "diagram.png": explanation   # a diagram, not a real run
+  "hero.jpg": decoration       # claims nothing
+---
+```
+
+`explanation` and `decoration` are the only values an author may assign.
+**`evidence` is not**, because that is the claim a manifest exists to back.
+Silence is not a pass: an undeclared image with no manifest fails.
+
+It resolves `raw.githubusercontent.com` URLs back to local paths, since
+embedding by URL rather than path would otherwise walk straight around it.
+
 `verify --ci-only` skips captures that need Docker and leaves them marked
 `captured-locally`, because claiming a verification that never happened would
 defeat the purpose.

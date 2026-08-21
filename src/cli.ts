@@ -7,6 +7,7 @@ import { runCapture } from './capture/exec';
 import { renderPng } from './render';
 import { writeManifest, readManifest } from './manifest';
 import { checkStaleness, currentSha } from './staleness';
+import { lintPost } from './lint';
 import type { Manifest } from './types';
 
 const TOOL_VERSION = '0.1.0';
@@ -89,14 +90,52 @@ async function cmdVerify(ciOnly: boolean): Promise<number> {
   return failed > 0 ? 1 : 0;
 }
 
+function cmdLint(paths: string[]): number {
+  if (paths.length === 0) {
+    console.error('usage: evidence lint <post.md> [more.md ...]');
+    return 1;
+  }
+  const cfg = loadConfig(cwd);
+  let failed = 0;
+
+  for (const p of paths) {
+    if (!existsSync(p)) {
+      // A CI log full of Node stack traces buries the finding that matters.
+      console.error(`  FAIL ${p}
+         file not found`);
+      failed++;
+      continue;
+    }
+    const r = lintPost(p, cwd, cfg.outputDir);
+    console.log(r.post);
+    for (const f of r.findings) {
+      const mark = f.ok ? '  ok  ' : '  FAIL';
+      console.log(`${mark} ${f.ref}
+         ${f.reason}`);
+      if (!f.ok) failed++;
+    }
+  }
+
+  if (failed > 0) {
+    console.error(`
+${failed} image(s) neither captured nor declared.`);
+    console.error('Capture it, or declare it in frontmatter:');
+    console.error('  images:');
+    console.error('    "diagram.png": explanation   # a diagram, not a real run');
+    console.error('    "hero.jpg": decoration       # claims nothing');
+  }
+  return failed > 0 ? 1 : 0;
+}
+
 async function main(): Promise<void> {
   const [cmd, ...rest] = process.argv.slice(2);
   let code: number;
   if (cmd === 'init') code = cmdInit();
   else if (cmd === 'capture') code = await cmdCapture();
   else if (cmd === 'verify') code = await cmdVerify(rest.includes('--ci-only'));
+  else if (cmd === 'lint') code = cmdLint(rest);
   else {
-    console.error('usage: evidence <init|capture|verify [--ci-only]>');
+    console.error('usage: evidence <init|capture|verify [--ci-only]|lint <post.md...>>');
     code = 1;
   }
   process.exit(code);

@@ -2,7 +2,9 @@
   "name": "evidence-capture",
   "version": "0.1.0",
   "private": false,
-  "bin": { "evidence": "dist/cli.js" },
+  "bin": {
+    "evidence": "dist/cli.js"
+  },
   "scripts": {
     "build": "tsc",
     "typecheck": "tsc --noEmit",
@@ -13,6 +15,7 @@
     "micromatch": "^4.0.8",
     "playwright": "^1.62.1",
     "simple-git": "^3.27.0",
+    "yaml": "^2.9.0",
     "zod": "^3.23.8"
   },
   "devDependencies": {
