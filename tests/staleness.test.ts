@@ -79,3 +79,43 @@ describe('checkStaleness', () => {
     expect((await checkStaleness(dir, manifestFor(sha, []))).stale).toBe(true);
   });
 });
+
+describe('currentSha', () => {
+  // Its sibling checkStaleness has always caught its git failure. This one
+  // never did, so the two most likely first-run states both ended in a dumped
+  // GitError: no repository yet, and a repository with nothing committed.
+  const why = async (repoDir: string): Promise<string> => {
+    try {
+      await currentSha(repoDir);
+    } catch (e) {
+      return e instanceof Error ? e.message : String(e);
+    }
+    throw new Error('expected currentSha to refuse this directory');
+  };
+
+  it('returns the sha of HEAD in a repository that has one', async () => {
+    expect(await currentSha(dir)).toMatch(/^[0-9a-f]{7,}$/);
+  });
+
+  it('refuses a directory that is not a repository, and says why', async () => {
+    const plain = mkdtempSync(join(tmpdir(), 'ev-nogit-'));
+    const text = await why(plain);
+    expect(text).toMatch(/No git commit to record this capture against/);
+    expect(text).toMatch(/not a git repository/);
+    rmSync(plain, { recursive: true, force: true });
+  });
+
+  // The very first thing a new user does: init a repo, then run capture before
+  // committing anything.
+  it('refuses a repository with no commits yet', async () => {
+    const fresh = mkdtempSync(join(tmpdir(), 'ev-unborn-'));
+    execSync('git init', { cwd: fresh, stdio: 'pipe' });
+    const text = await why(fresh);
+    expect(text).toMatch(/No git commit to record this capture against/);
+    // git echoes the argument it choked on before explaining itself, so the
+    // first line of this failure is the bare word HEAD and says nothing.
+    expect(text).not.toMatch(/^HEAD$/m);
+    expect(text).toMatch(/ambiguous argument 'HEAD'/);
+    rmSync(fresh, { recursive: true, force: true });
+  });
+});

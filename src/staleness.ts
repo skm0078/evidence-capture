@@ -1,5 +1,6 @@
 import { simpleGit } from 'simple-git';
 import micromatch from 'micromatch';
+import { UserError, describeThrown } from './errors';
 import type { Manifest } from './types';
 
 export interface StalenessResult {
@@ -7,8 +8,33 @@ export interface StalenessResult {
   changedFiles: string[];
 }
 
+/**
+ * On a failure git echoes the argument it choked on before explaining itself,
+ * so an unborn HEAD leads with the word "HEAD" and says nothing. The line that
+ * carries the reason is the one git marked fatal.
+ */
+function gitReason(message: string): string {
+  const lines = message
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(Boolean);
+  return lines.find((l) => l.startsWith('fatal:')) ?? lines[0] ?? '';
+}
+
+/**
+ * No repository, and a repository with no commits yet, have the same
+ * consequence: nothing to name the capture after. Evidence that cannot say
+ * which commit it came from is not checkable, so this stops rather than
+ * recording a placeholder. git's own line is kept because it is the only thing
+ * that tells the two causes apart.
+ */
 export async function currentSha(repoDir: string): Promise<string> {
-  return (await simpleGit(repoDir).revparse(['HEAD'])).trim();
+  try {
+    return (await simpleGit(repoDir).revparse(['HEAD'])).trim();
+  } catch (e) {
+    throw new UserError(`No git commit to record this capture against.
+${gitReason(describeThrown(e))}`);
+  }
 }
 
 /**

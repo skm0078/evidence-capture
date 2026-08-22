@@ -1,6 +1,7 @@
 import { z } from 'zod';
-import { readFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
+import { UserError, describeIssues, inFile, readJsonFile } from './errors';
 import type { EvidenceConfig } from './types';
 
 // .strict() is the whole security model. An unknown key - `content`, `html`,
@@ -34,10 +35,26 @@ const configSchema = z
   });
 
 export function defineEvidence(config: unknown): EvidenceConfig {
-  return configSchema.parse(config);
+  const parsed = configSchema.safeParse(config);
+  if (!parsed.success) {
+    throw new UserError(describeIssues('evidence.config.json', parsed.error.issues));
+  }
+  return parsed.data;
 }
 
 export function loadConfig(dir: string): EvidenceConfig {
-  const raw = readFileSync(join(dir, 'evidence.config.json'), 'utf8');
-  return defineEvidence(JSON.parse(raw));
+  const path = join(dir, 'evidence.config.json');
+  // Kept apart from a malformed config on purpose: the remedy is different, and
+  // this is what every command hits when it runs before init.
+  if (!existsSync(path)) {
+    throw new UserError(`No evidence.config.json in ${dir}. Run: evidence init`);
+  }
+
+  let raw: unknown;
+  try {
+    raw = readJsonFile(path);
+  } catch (e) {
+    throw inFile('evidence.config.json', e);
+  }
+  return defineEvidence(raw);
 }

@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { writeFileSync } from 'node:fs';
+import { UserError, describeIssues, inFile, readJsonFile } from './errors';
 import type { Manifest } from './types';
 
 const manifestSchema = z
@@ -25,7 +26,18 @@ export function writeManifest(path: string, m: Manifest): void {
 
 // Validated on read, not just on write. A manifest is the checkable half of the
 // evidence, so a malformed or hand-edited one must fail loudly rather than be
-// trusted because it happens to parse as JSON.
+// trusted because it happens to parse as JSON. Loudly means the extra key is
+// named - a tool whose subject is provenance should not report suspected
+// tampering as a crash.
 export function readManifest(path: string): Manifest {
-  return manifestSchema.parse(JSON.parse(readFileSync(path, 'utf8')));
+  let raw: unknown;
+  try {
+    raw = readJsonFile(path);
+  } catch (e) {
+    throw inFile(path, e);
+  }
+
+  const parsed = manifestSchema.safeParse(raw);
+  if (!parsed.success) throw new UserError(describeIssues(path, parsed.error.issues));
+  return parsed.data;
 }

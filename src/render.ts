@@ -1,5 +1,7 @@
 import Convert from 'ansi-to-html';
 import { chromium } from 'playwright';
+import type { Browser } from 'playwright';
+import { UserError, describeThrown } from './errors';
 import type { Manifest } from './types';
 
 const esc = (v: unknown): string =>
@@ -32,7 +34,19 @@ body{margin:0;background:#1e1e1e;font-family:Consolas,'DejaVu Sans Mono',monospa
 }
 
 export async function renderPng(ansi: string, meta: Manifest, outPath: string): Promise<void> {
-  const browser = await chromium.launch();
+  let browser: Browser;
+  try {
+    browser = await chromium.launch();
+  } catch (e) {
+    // The first-run failure for anyone who installed the package but not the
+    // browser it renders with. Playwright's own text is kept because a launch
+    // can also fail for reasons no install would fix.
+    throw new UserError(`Cannot start the browser that renders evidence images.
+Run: npx playwright install chromium
+
+${describeThrown(e)}`);
+  }
+
   try {
     const page = await browser.newPage({ viewport: { width: 900, height: 400 } });
     await page.setContent(buildHtml(ansi, meta));

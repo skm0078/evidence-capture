@@ -2,6 +2,7 @@
 import { mkdirSync, writeFileSync, existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { loadConfig } from './config';
+import { UserError, describeThrown } from './errors';
 import { initConfig } from './init';
 import { runCapture } from './capture/exec';
 import { renderPng } from './render';
@@ -97,16 +98,22 @@ function cmdLint(paths: string[]): number {
   }
   const cfg = loadConfig(cwd);
   let failed = 0;
+  let unreadable = 0;
 
   for (const p of paths) {
-    if (!existsSync(p)) {
-      // A CI log full of Node stack traces buries the finding that matters.
+    const r = lintPost(p, cwd, cfg.outputDir);
+    if (r.problem !== undefined) {
+      // A CI log full of Node stack traces buries the finding that matters, and
+      // an unreadable post must not take the verdict on the others down with it.
+      const detail = r.problem
+        .split('\n')
+        .map((line) => `         ${line}`)
+        .join('\n');
       console.error(`  FAIL ${p}
-         file not found`);
-      failed++;
+${detail}`);
+      unreadable++;
       continue;
     }
-    const r = lintPost(p, cwd, cfg.outputDir);
     console.log(r.post);
     for (const f of r.findings) {
       const mark = f.ok ? '  ok  ' : '  FAIL';
@@ -116,6 +123,8 @@ function cmdLint(paths: string[]): number {
     }
   }
 
+  // Counted apart from the images: telling an author to declare an image in a
+  // post that could not be opened is advice about a file that may not exist.
   if (failed > 0) {
     console.error(`
 ${failed} image(s) neither captured nor declared.`);
@@ -124,21 +133,36 @@ ${failed} image(s) neither captured nor declared.`);
     console.error('    "diagram.png": explanation   # a diagram, not a real run');
     console.error('    "hero.jpg": decoration       # claims nothing');
   }
-  return failed > 0 ? 1 : 0;
-}
-
-async function main(): Promise<void> {
-  const [cmd, ...rest] = process.argv.slice(2);
-  let code: number;
-  if (cmd === 'init') code = cmdInit();
-  else if (cmd === 'capture') code = await cmdCapture();
-  else if (cmd === 'verify') code = await cmdVerify(rest.includes('--ci-only'));
-  else if (cmd === 'lint') code = cmdLint(rest);
-  else {
-    console.error('usage: evidence <init|capture|verify [--ci-only]|lint <post.md...>>');
-    code = 1;
+  if (unreadable > 0) {
+    console.error(`
+${unreadable} post(s) could not be linted.`);
   }
-  process.exit(code);
+  return failed + unreadable > 0 ? 1 : 0;
 }
 
-void main();
+async function main(): Promise<number> {
+  const [cmd, ...rest] = process.argv.slice(2);
+  if (cmd === 'init') return cmdInit();
+  if (cmd === 'capture') return cmdCapture();
+  if (cmd === 'verify') return cmdVerify(rest.includes('--ci-only'));
+  if (cmd === 'lint') return cmdLint(rest);
+  console.error('usage: evidence <init|capture|verify [--ci-only]|lint <post.md...>>');
+  return 1;
+}
+
+/**
+ * Every command returns a code; nothing below this point may reach Node's own
+ * unhandled-rejection handler, which prints the error object and a stack and
+ * exits before the tool's own exit codes are ever consulted.
+ *
+ * A stack trace is never printed. Bad input is answered by the message the
+ * thrower wrote, and a fault in this tool is at least readable as one line.
+ */
+function reportFailure(e: unknown): number {
+  console.error(e instanceof UserError ? e.message : `evidence: ${describeThrown(e)}`);
+  return 1;
+}
+
+void main()
+  .catch(reportFailure)
+  .then((code) => process.exit(code));

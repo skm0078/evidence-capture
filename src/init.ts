@@ -1,6 +1,17 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
+import { z } from 'zod';
+import { inFile, readJsonFile } from './errors';
 import type { Capture, EvidenceConfig } from './types';
+
+// Detection is best-effort, so a package.json this tool cannot read scripts from
+// yields no captures rather than an error. That already has a report of its own
+// - "no project type detected" - and refusing to run over a field init never
+// needed would be worse. A malformed file is still a hard error: that is the
+// difference between a field being absent and the file being unreadable.
+const packageSchema = z
+  .object({ scripts: z.record(z.string(), z.string()).catch({}) })
+  .catch({ scripts: {} });
 
 const cap = (
   name: string,
@@ -23,10 +34,13 @@ export function detectCaptures(dir: string): Capture[] {
   const pkgPath = join(dir, 'package.json');
 
   if (existsSync(pkgPath)) {
-    const parsed = JSON.parse(readFileSync(pkgPath, 'utf8')) as {
-      scripts?: Record<string, string>;
-    };
-    const scripts = parsed.scripts ?? {};
+    let pkg: unknown;
+    try {
+      pkg = readJsonFile(pkgPath);
+    } catch (e) {
+      throw inFile('package.json', e);
+    }
+    const { scripts } = packageSchema.parse(pkg);
     if (scripts.test) {
       out.push(cap('tests-passing', 'npm test', ['src/**', 'tests/**', 'package.json']));
     }

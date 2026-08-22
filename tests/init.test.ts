@@ -64,3 +64,28 @@ describe('detectCaptures', () => {
     rmSync(dir, { recursive: true, force: true });
   });
 });
+
+describe('detectCaptures on a package.json it cannot read', () => {
+  // init is the one command the config loader cannot break, but it reads a data
+  // file of its own, and that read used to crash the same way.
+  it('reports malformed JSON with the position, not a stack trace', () => {
+    const dir = scratch({ 'package.json': '{ "name": "x", "scripts": { ' });
+    expect(() => detectCaptures(dir)).toThrow(/package.json is not valid JSON/);
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  // Detection is best-effort: a scripts field it cannot read means no captures
+  // to suggest, which init already has a report for. Refusing to run over a
+  // field it never needed would be worse than saying nothing was found.
+  it('detects nothing when scripts is not a mapping, rather than failing', () => {
+    const dir = scratch({ 'package.json': '{ "name": "x", "scripts": "nope" }' });
+    expect(detectCaptures(dir)).toEqual([]);
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('detects nothing when package.json is not an object at all', () => {
+    const dir = scratch({ 'package.json': 'null' });
+    expect(detectCaptures(dir)).toEqual([]);
+    rmSync(dir, { recursive: true, force: true });
+  });
+});
