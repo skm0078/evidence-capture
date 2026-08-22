@@ -29,3 +29,39 @@ describe('runCapture', () => {
     expect(r.durationMs).toBeGreaterThanOrEqual(0);
   });
 });
+
+/**
+ * A capture that never returns is worse in CI than any parse hole: it holds a
+ * runner until the job times out, prints nothing, and gets the gate disabled.
+ */
+describe('runCapture bounds what it will wait for and what it will keep', () => {
+  it('kills a command that never exits, and says so', async () => {
+    const forever = 'node -e "setInterval(() => {}, 1000)"';
+    await expect(runCapture(forever, process.cwd(), 500)).rejects.toThrow(/timed out/);
+  });
+
+  it('leaves a command that finishes in time alone', async () => {
+    const r = await runCapture('node -e "console.log(\'quick\')"', process.cwd(), 30_000);
+    expect(r.stdout).toContain('quick');
+  });
+
+  // The accumulator ends up in rawOutput, which is committed. It also used to
+  // grow without limit inside a stream handler, where the RangeError it would
+  // eventually throw was on a later tick and could not be caught.
+  it('caps enormous output and marks where it stopped', async () => {
+    const flood =
+      'node -e "const s=\'x\'.repeat(1024*1024); for (let i=0;i<12;i++) process.stdout.write(s)"';
+    const r = await runCapture(flood, process.cwd(), 60_000);
+    expect(r.stdout.length).toBeLessThan(9 * 1024 * 1024);
+    expect(r.stdout).toMatch(/\[output truncated at 8 MB by evidence capture\]$/);
+  });
+
+  // Decoded once over the joined bytes, so a character split across two chunk
+  // boundaries cannot be mangled at the seam.
+  it('keeps multi-byte characters intact across chunk boundaries', async () => {
+    const many = 'node -e "process.stdout.write(\'é\'.repeat(200000))"';
+    const r = await runCapture(many, process.cwd(), 60_000);
+    expect(r.stdout).not.toContain('�');
+    expect(r.stdout.length).toBe(200_000);
+  });
+});

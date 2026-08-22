@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs';
 import type { z } from 'zod';
 
 /**
@@ -18,38 +17,6 @@ export function describeThrown(e: unknown): string {
 /** Re-labels a fragment from the file readers with the file it came from. */
 export function inFile(name: string, e: unknown): unknown {
   return e instanceof UserError ? new UserError(`${name} ${e.message}`) : e;
-}
-
-function errorCode(e: unknown): string {
-  return e instanceof Error && 'code' in e && typeof e.code === 'string' ? e.code : '';
-}
-
-/**
- * Messages from the readers are fragments, not sentences. The caller knows what
- * to call the file, and whether its name is already on screen from a line above.
- */
-export function readTextFile(path: string): string {
-  try {
-    return readFileSync(path, 'utf8');
-  } catch (e) {
-    const code = errorCode(e);
-    if (code === 'ENOENT') throw new UserError('file not found');
-    // existsSync answers true for a directory, so a guard above cannot catch
-    // this one - `lint docs/` reaches the read and fails here.
-    if (code === 'EISDIR') throw new UserError('is a directory, not a file');
-    throw new UserError(`could not be read - ${describeThrown(e)}`);
-  }
-}
-
-export function readJsonFile(path: string): unknown {
-  const raw = readTextFile(path);
-  try {
-    return JSON.parse(raw);
-  } catch (e) {
-    // Node names the offending token and its offset, which is the whole of what
-    // a JSON syntax error has to offer. An empty file reads as end-of-input.
-    throw new UserError(`is not valid JSON - ${describeThrown(e)}`);
-  }
 }
 
 /** `captures[0].mode`, or `images["diagram.png"]` when a key is not an identifier. */

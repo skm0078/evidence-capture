@@ -22,7 +22,7 @@ const meta: Manifest = {
 
 describe('buildHtml', () => {
   it('converts ANSI colour into markup', () => {
-    const html = buildHtml('[32mPASS[39m ok', meta);
+    const html = buildHtml('\u001b[32mPASS\u001b[39m ok', meta);
     // ansi-to-html emits short hex (#0A0) and nests spans for the reset, so
     // this asserts the colour was applied - not one exact markup shape.
     expect(html).toMatch(/<span style="color:#[0-9A-Fa-f]{3,6}">PASS/);
@@ -60,7 +60,7 @@ describe('renderPng', () => {
   it('writes a real PNG', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'ev-'));
     const out = join(dir, 'x.png');
-    await renderPng('[32mPASS[39m tests/a.test.ts', meta, out);
+    await renderPng('\u001b[32mPASS\u001b[39m tests/a.test.ts', meta, out);
     expect(existsSync(out)).toBe(true);
     const bytes = readFileSync(out);
     expect(bytes.subarray(0, 8)).toEqual(

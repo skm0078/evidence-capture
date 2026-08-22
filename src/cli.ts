@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-import { mkdirSync, writeFileSync, existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { loadConfig } from './config';
 import { UserError, describeThrown } from './errors';
@@ -8,28 +7,52 @@ import { runCapture } from './capture/exec';
 import { renderPng } from './render';
 import { writeManifest, readManifest } from './manifest';
 import { checkStaleness, currentSha } from './staleness';
-import { lintPost } from './lint';
+import { lintPost, type ImageFinding } from './lint';
+import { containWarnings, err, indent, out, safeValue } from './report/emit';
+import { printPost, printRemedies, summarize } from './report/lint';
+import { listDir, makeDir, probe, writeTextFile } from './sys/files';
 import type { Manifest } from './types';
 
 const TOOL_VERSION = '0.1.0';
 const cwd = process.cwd();
 
+/**
+ * Three codes, on the axis of who fixes it.
+ *
+ * With one non-zero code, a CI job cannot tell "this post contains an image
+ * nobody captured" from "the gate did not run on this machine" without scraping
+ * stderr - and those need opposite responses. The second one, left
+ * indistinguishable, is what eventually gets a gate marked continue-on-error,
+ * after which it is green on real violations too.
+ */
+const CLEAN = 0;
+const VIOLATION = 1;
+const NO_VERDICT = 2;
+
 function cmdInit(): number {
+  const path = join(cwd, 'evidence.config.json');
+  // The config is hand-edited after init, so overwriting one is destroying
+  // work. init only ever creates.
+  if (probe(path) !== 'absent') {
+    err('evidence.config.json is already here. Edit it, or delete it first to start over.');
+    return NO_VERDICT;
+  }
+
   const cfg = initConfig(cwd);
   if (cfg.captures.length === 0) {
-    console.error('No project type detected. Write evidence.config.json by hand.');
-    return 1;
+    err('No project type detected. Write evidence.config.json by hand.');
+    return NO_VERDICT;
   }
-  writeFileSync(join(cwd, 'evidence.config.json'), `${JSON.stringify(cfg, null, 2)}\n`, 'utf8');
-  console.log(`Wrote evidence.config.json with ${cfg.captures.length} captures:`);
-  for (const c of cfg.captures) console.log(`  ${c.name}  ${c.command}`);
-  return 0;
+  writeTextFile(path, `${JSON.stringify(cfg, null, 2)}\n`);
+  out(`Wrote evidence.config.json with ${cfg.captures.length} captures:`);
+  for (const c of cfg.captures) out(`  ${safeValue(c.name)}  ${safeValue(c.command)}`);
+  return CLEAN;
 }
 
 async function cmdCapture(): Promise<number> {
   const cfg = loadConfig(cwd);
   const outDir = join(cwd, cfg.outputDir);
-  mkdirSync(outDir, { recursive: true });
+  makeDir(outDir);
   const sha = await currentSha(cwd);
 
   for (const c of cfg.captures) {
@@ -52,92 +75,92 @@ async function cmdCapture(): Promise<number> {
     };
     await renderPng(r.stdout, meta, join(outDir, `${c.name}.png`));
     writeManifest(join(outDir, `${c.name}.json`), meta);
-    console.log(`  ${c.name}  exit ${r.exitCode}  ${(r.durationMs / 1000).toFixed(1)}s`);
+    out(`  ${safeValue(c.name)}  exit ${r.exitCode}  ${(r.durationMs / 1000).toFixed(1)}s`);
   }
-  return 0;
+  return CLEAN;
+}
+
+/** A doctored manifest is a finding about the evidence, not a reason to stop. */
+function verifyOne(name: string, mPath: string): Promise<boolean> {
+  let manifest: Manifest;
+  try {
+    manifest = readManifest(mPath);
+  } catch (e) {
+    if (!(e instanceof UserError)) throw e;
+    err(`  ${safeValue(name)}  UNUSABLE manifest\n${indent(e.message)}`);
+    return Promise.resolve(false);
+  }
+  return checkStaleness(cwd, manifest).then((res) => {
+    if (!res.stale) {
+      out(`  ${safeValue(name)}  fresh`);
+      return true;
+    }
+    const what = res.changedFiles.join(', ') || 'unknown sha';
+    err(`  ${safeValue(name)}  STALE - changed since capture: ${safeValue(what)}`);
+    return false;
+  });
 }
 
 async function cmdVerify(ciOnly: boolean): Promise<number> {
   const cfg = loadConfig(cwd);
   const outDir = join(cwd, cfg.outputDir);
-  if (!existsSync(outDir) || readdirSync(outDir).length === 0) {
-    console.error(`No evidence in ${cfg.outputDir}/. Run: evidence capture`);
-    return 1;
+  if (probe(outDir) === 'absent' || listDir(outDir).length === 0) {
+    err(`No evidence in ${cfg.outputDir}/. Run: evidence capture`);
+    return VIOLATION;
   }
 
   let failed = 0;
   for (const c of cfg.captures) {
     if (ciOnly && c.requiresDocker) {
-      console.log(`  ${c.name}  skipped (requiresDocker)`);
+      out(`  ${safeValue(c.name)}  skipped (requiresDocker)`);
       continue;
     }
     const mPath = join(outDir, `${c.name}.json`);
-    if (!existsSync(mPath)) {
-      console.error(`  ${c.name}  MISSING manifest`);
+    if (probe(mPath) !== 'present') {
+      err(`  ${safeValue(c.name)}  MISSING manifest`);
       failed++;
       continue;
     }
-    const res = await checkStaleness(cwd, readManifest(mPath));
-    if (res.stale) {
-      const what = res.changedFiles.join(', ') || 'unknown sha';
-      console.error(`  ${c.name}  STALE - changed since capture: ${what}`);
-      failed++;
-    } else {
-      console.log(`  ${c.name}  fresh`);
-    }
+    if (!(await verifyOne(c.name, mPath))) failed++;
   }
 
-  if (failed > 0) console.error(`\n${failed} stale or missing. Re-run: evidence capture`);
-  return failed > 0 ? 1 : 0;
+  if (failed > 0) err(`\n${failed} stale, missing or unusable. Re-run: evidence capture`);
+  return failed > 0 ? VIOLATION : CLEAN;
 }
 
 function cmdLint(paths: string[]): number {
   if (paths.length === 0) {
-    console.error('usage: evidence lint <post.md> [more.md ...]');
-    return 1;
+    err('usage: evidence lint <post.md> [more.md ...]');
+    return NO_VERDICT;
   }
   const cfg = loadConfig(cwd);
-  let failed = 0;
+  const failing: ImageFinding[] = [];
   let unreadable = 0;
 
+  // Reported as each post is examined, not collected first: whatever went wrong
+  // on the last post must not cost the reader the verdicts already reached.
   for (const p of paths) {
     const r = lintPost(p, cwd, cfg.outputDir);
+    // A CI log full of Node stack traces buries the finding that matters, and
+    // an unreadable post must not take the verdict on the others down with it.
     if (r.problem !== undefined) {
-      // A CI log full of Node stack traces buries the finding that matters, and
-      // an unreadable post must not take the verdict on the others down with it.
-      const detail = r.problem
-        .split('\n')
-        .map((line) => `         ${line}`)
-        .join('\n');
-      console.error(`  FAIL ${p}
-${detail}`);
+      err(`  FAIL ${safeValue(r.post)}\n${indent(r.problem)}`);
       unreadable++;
       continue;
     }
-    console.log(r.post);
-    for (const f of r.findings) {
-      const mark = f.ok ? '  ok  ' : '  FAIL';
-      console.log(`${mark} ${f.ref}
-         ${f.reason}`);
-      if (!f.ok) failed++;
-    }
+    printPost(r);
+    failing.push(...r.findings.filter((f) => !f.ok));
   }
 
+  if (failing.length > 0) {
+    err(`\n${summarize(failing)}`);
+    printRemedies(failing);
+  }
   // Counted apart from the images: telling an author to declare an image in a
   // post that could not be opened is advice about a file that may not exist.
-  if (failed > 0) {
-    console.error(`
-${failed} image(s) neither captured nor declared.`);
-    console.error('Capture it, or declare it in frontmatter:');
-    console.error('  images:');
-    console.error('    "diagram.png": explanation   # a diagram, not a real run');
-    console.error('    "hero.jpg": decoration       # claims nothing');
-  }
-  if (unreadable > 0) {
-    console.error(`
-${unreadable} post(s) could not be linted.`);
-  }
-  return failed + unreadable > 0 ? 1 : 0;
+  if (unreadable > 0) err(`\n${unreadable} post(s) could not be linted.`);
+
+  return failing.length + unreadable > 0 ? VIOLATION : CLEAN;
 }
 
 async function main(): Promise<number> {
@@ -146,8 +169,8 @@ async function main(): Promise<number> {
   if (cmd === 'capture') return cmdCapture();
   if (cmd === 'verify') return cmdVerify(rest.includes('--ci-only'));
   if (cmd === 'lint') return cmdLint(rest);
-  console.error('usage: evidence <init|capture|verify [--ci-only]|lint <post.md...>>');
-  return 1;
+  err('usage: evidence <init|capture|verify [--ci-only]|lint <post.md...>>');
+  return NO_VERDICT;
 }
 
 /**
@@ -157,12 +180,21 @@ async function main(): Promise<number> {
  *
  * A stack trace is never printed. Bad input is answered by the message the
  * thrower wrote, and a fault in this tool is at least readable as one line.
+ *
+ * Anything that escapes a command means that command reached no verdict, which
+ * is the one thing exit 2 is for.
  */
 function reportFailure(e: unknown): number {
-  console.error(e instanceof UserError ? e.message : `evidence: ${describeThrown(e)}`);
-  return 1;
+  err(e instanceof UserError ? e.message : `evidence: ${describeThrown(e)}`);
+  return NO_VERDICT;
 }
+
+containWarnings();
 
 void main()
   .catch(reportFailure)
-  .then((code) => process.exit(code));
+  .then((code) => {
+    // process.exit discards whatever is still queued for a pipe, and CI reads
+    // this tool through a pipe. Setting the code lets the writes drain first.
+    process.exitCode = code;
+  });

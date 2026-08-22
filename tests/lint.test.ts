@@ -1,36 +1,28 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
+import { writeFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { tmpdir } from 'node:os';
-import { extractImages, parseDeclarations, resolveToEvidence, lintPost } from '../src/lint';
+import { lintPost } from '../src/lint';
+import { resolveToEvidence } from '../src/resolve';
+import { makeTmp, removeTmp } from './support/tmp';
+import { validManifest } from './support/manifest';
 
 let root = '';
 
 beforeEach(() => {
-  root = mkdtempSync(join(tmpdir(), 'ev-lint-'));
+  root = makeTmp('ev-lint-');
   mkdirSync(join(root, 'evidence'));
   // A captured artifact: PNG plus the manifest that makes it checkable.
   writeFileSync(join(root, 'evidence', 'tests-passing.png'), 'png');
-  writeFileSync(join(root, 'evidence', 'tests-passing.json'), '{}');
+  writeFileSync(join(root, 'evidence', 'tests-passing.json'), validManifest('tests-passing'));
 });
 
-afterEach(() => rmSync(root, { recursive: true, force: true }));
+afterEach(() => removeTmp(root));
 
 const post = (body: string): string => {
   const p = join(root, 'post.md');
   writeFileSync(p, body);
   return p;
 };
-
-describe('extractImages', () => {
-  it('finds markdown images and the dev.to cover_image', () => {
-    const refs = extractImages(
-      '---\ncover_image: https://x/evidence/tests-passing.png\n---\n\n![a](diagram.png)\n',
-    );
-    expect(refs).toContain('diagram.png');
-    expect(refs).toContain('https://x/evidence/tests-passing.png');
-  });
-});
 
 describe('resolveToEvidence', () => {
   // The fabricated screenshots were embedded by raw.githubusercontent URL, not
@@ -42,12 +34,12 @@ describe('resolveToEvidence', () => {
         'https://raw.githubusercontent.com/u/r/master/evidence/tests-passing.png',
         'evidence',
       ),
-    ).toBe(join('evidence', 'tests-passing.png'));
+    ).toBe('evidence/tests-passing.png');
   });
 
   it('resolves a relative path', () => {
     expect(resolveToEvidence('./evidence/tests-passing.png', 'evidence')).toBe(
-      join('evidence', 'tests-passing.png'),
+      'evidence/tests-passing.png',
     );
   });
 
@@ -132,12 +124,6 @@ describe('lintPost', () => {
     const r = lintPost(post('![a](one.png)\n![b](two.png)'), root);
     expect(r.findings).toHaveLength(2);
     expect(r.ok).toBe(false);
-  });
-});
-
-describe('parseDeclarations', () => {
-  it('returns empty for a post with no frontmatter', () => {
-    expect(parseDeclarations('![a](x.png)')).toEqual({});
   });
 });
 
@@ -232,23 +218,5 @@ describe('lintPost on a post it cannot read', () => {
   it('reports a directory rather than letting the read fail', () => {
     const r = lintPost(join(root, 'evidence'), root);
     expect(r.problem).toBe('is a directory, not a file');
-  });
-});
-
-describe('parseDeclarations', () => {
-  it('returns empty for frontmatter that is not a mapping', () => {
-    expect(parseDeclarations('---\njust a string\n---\n')).toEqual({});
-  });
-
-  it('returns empty when there is no images key at all', () => {
-    expect(parseDeclarations('---\ntitle: hello\n---\n')).toEqual({});
-  });
-
-  // Rejection is still the invariant. Only the presentation changed, and this
-  // is the seam where the rule is enforced.
-  it('REJECTS a bad declaration by throwing, which lintPost turns into a result', () => {
-    expect(() => parseDeclarations('---\nimages:\n  "d.png": evidence\n---\n')).toThrow(
-      /got "evidence"/,
-    );
   });
 });

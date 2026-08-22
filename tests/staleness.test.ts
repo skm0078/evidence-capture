@@ -1,8 +1,8 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
+import { writeFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { tmpdir } from 'node:os';
 import { execSync } from 'node:child_process';
+import { makeTmp, removeTmp } from './support/tmp';
 import { checkStaleness, currentSha } from '../src/staleness';
 import type { Manifest } from '../src/types';
 
@@ -27,7 +27,7 @@ const manifestFor = (sha: string, dependsOn: string[] = ['src/**']): Manifest =>
 });
 
 beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), 'ev-git-'));
+  dir = makeTmp('ev-git-');
   git('init');
   git('config user.email t@t.t');
   git('config user.name t');
@@ -38,7 +38,7 @@ beforeEach(() => {
   git('commit -m first');
 });
 
-afterEach(() => rmSync(dir, { recursive: true, force: true }));
+afterEach(() => removeTmp(dir));
 
 describe('checkStaleness', () => {
   it('reports fresh when nothing has changed', async () => {
@@ -98,17 +98,17 @@ describe('currentSha', () => {
   });
 
   it('refuses a directory that is not a repository, and says why', async () => {
-    const plain = mkdtempSync(join(tmpdir(), 'ev-nogit-'));
+    const plain = makeTmp('ev-nogit-');
     const text = await why(plain);
     expect(text).toMatch(/No git commit to record this capture against/);
     expect(text).toMatch(/not a git repository/);
-    rmSync(plain, { recursive: true, force: true });
+    removeTmp(plain);
   });
 
   // The very first thing a new user does: init a repo, then run capture before
   // committing anything.
   it('refuses a repository with no commits yet', async () => {
-    const fresh = mkdtempSync(join(tmpdir(), 'ev-unborn-'));
+    const fresh = makeTmp('ev-unborn-');
     execSync('git init', { cwd: fresh, stdio: 'pipe' });
     const text = await why(fresh);
     expect(text).toMatch(/No git commit to record this capture against/);
@@ -116,6 +116,6 @@ describe('currentSha', () => {
     // first line of this failure is the bare word HEAD and says nothing.
     expect(text).not.toMatch(/^HEAD$/m);
     expect(text).toMatch(/ambiguous argument 'HEAD'/);
-    rmSync(fresh, { recursive: true, force: true });
+    removeTmp(fresh);
   });
 });

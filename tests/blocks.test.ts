@@ -1,0 +1,171 @@
+import { describe, it, expect } from 'vitest';
+import { UserError } from '../src/errors';
+import { readFrontmatter } from '../src/read/frontmatter';
+import { scanPost } from '../src/scan';
+
+const scan = (text: string): ReturnType<typeof scanPost> => scanPost(text, readFrontmatter(text));
+const refs = (text: string): string[] => scan(text).refs.map((r) => r.ref);
+
+/**
+ * A gate that fails a correct post gets switched off, and then it protects
+ * nothing. Every shape below is ordinary writing that a renderer publishes no
+ * image from, and every one of them used to be reported as an embed the author
+ * had to remove - advice about an image that is not there.
+ */
+describe('a code block indented under a list item is still a code block', () => {
+  // "1. do this" followed by a code block is the normal shape of a numbered
+  // instruction. The fence sits four spaces in, which put it past the three a
+  // fence was allowed, so the block was invisible and everything in it was prose.
+  it('sees a fence indented four spaces inside a numbered item', () => {
+    const text = '1. Run the suite\n\n    ```md\n    ![a](fabricated.png)\n    ```\n';
+    const result = scan(text);
+    expect(result.refs).toEqual([]);
+    expect(result.fenceCount).toBe(1);
+    expect(result.ignoredInCode).toBe(1);
+  });
+
+  it('sees a fence under a bullet', () => {
+    expect(refs('- Check it\n\n  ```md\n  ![a](fabricated.png)\n  ```\n')).toEqual([]);
+  });
+
+  it('sees a fence under a nested item, at the depth that item sets', () => {
+    const text = '1. one\n   - two\n\n     ```md\n     ![a](fabricated.png)\n     ```\n';
+    expect(refs(text)).toEqual([]);
+  });
+
+  it('sees a fence that opens directly under the item, with no blank line', () => {
+    expect(refs('1. Run it\n    ```md\n    ![a](fabricated.png)\n    ```\n')).toEqual([]);
+  });
+
+  // The item ends, so the fence ends with it. Refusing the post instead would be
+  // the same false failure by another route.
+  it('ends a list fence where the list item ends, rather than refusing the post', () => {
+    const text = '1. one\n\n    ```md\n    ![a](hidden.png)\n\nBack at the margin: ![b](real.png)\n';
+    expect(refs(text)).toEqual(['real.png']);
+  });
+
+  it('still sees an image below the block, at the margin', () => {
+    const text = '1. one\n\n    ```md\n    ![a](hidden.png)\n    ```\n\n![b](real.png)\n';
+    expect(refs(text)).toEqual(['real.png']);
+  });
+});
+
+describe('a fence inside a block quote is a fence', () => {
+  it('sees a quoted fence and counts it', () => {
+    const result = scan('> ```md\n> ![a](fabricated.png)\n> ```\n');
+    expect(result.refs).toEqual([]);
+    expect(result.fenceCount).toBe(1);
+    expect(result.ignoredInCode).toBe(1);
+  });
+
+  // A block quote ends at the first unquoted line, and takes its fence with it.
+  it('ends a quoted fence where the quote ends', () => {
+    expect(refs('> ```md\n> ![a](hidden.png)\n\nOutside: ![b](real.png)\n')).toEqual(['real.png']);
+  });
+
+  it('sees a quoted image that is not inside a fence', () => {
+    expect(refs('> Look: ![a](real.png)\n')).toEqual(['real.png']);
+  });
+});
+
+describe('an indented code block is a code block', () => {
+  // Four spaces after a blank line is the oldest code syntax markdown has, and
+  // no renderer produces an image from a line inside one.
+  it('ignores an image in a four-space block, and counts what it ignored', () => {
+    const result = scan('Written like this:\n\n    ![a](fabricated.png)\n\nDone.\n');
+    expect(result.refs).toEqual([]);
+    expect(result.ignoredInCode).toBe(1);
+  });
+
+  it('ignores an img tag in a four-space block', () => {
+    expect(refs('Like so:\n\n    <img src="fabricated.png">\n\nDone.\n')).toEqual([]);
+  });
+
+  it('ignores a block whose lines are separated by a blank one', () => {
+    const text = 'Two of them:\n\n    ![a](one.png)\n\n    ![b](two.png)\n\nDone.\n';
+    expect(refs(text)).toEqual([]);
+  });
+
+  // Indentation cannot open a code block in the middle of a paragraph, so a
+  // sentence that wraps with a hanging indent still embeds its image.
+  it('does not read a wrapped sentence as code', () => {
+    expect(refs('A sentence that runs on\n    and shows ![a](real.png) here\n')).toEqual([
+      'real.png',
+    ]);
+  });
+
+  it('reads four spaces under a list item as content, not as code', () => {
+    expect(refs('1. one\n\n    ![a](real.png)\n')).toEqual(['real.png']);
+  });
+});
+
+describe('markdown inside an HTML block is text, not an embed', () => {
+  // No inline markdown is processed inside an HTML block, so this publishes the
+  // characters and no image at all.
+  it('ignores markdown image syntax inside a pre block', () => {
+    const result = scan('<pre>\n![shot](fabricated.png)\n</pre>\n');
+    expect(result.refs).toEqual([]);
+    expect(result.ignoredInCode).toBe(1);
+  });
+
+  // A browser still parses tags inside `<pre>`, so an img there is a real embed
+  // and blanking the whole block would have hidden it.
+  it('still sees an img tag inside a pre block', () => {
+    expect(refs('<pre>\n<img src="fabricated.png">\n![md](text.png)\n</pre>\n')).toEqual([
+      'fabricated.png',
+    ]);
+  });
+
+  it('ignores both syntaxes inside a script block, where neither renders', () => {
+    const result = scan('<script>\nvar s = 1; // <img src="x.png">\n</script>\n');
+    expect(result.refs).toEqual([]);
+    expect(result.ignoredInCode).toBe(1);
+  });
+
+  it('closes the block on the same line when it opens and closes there', () => {
+    expect(refs('<pre>example</pre>\n\n![a](real.png)\n')).toEqual(['real.png']);
+  });
+
+  // A blank line ends the ordinary HTML block forms, so this image is markdown
+  // again and does embed.
+  it('leaves a details block alone, because markdown resumes inside it', () => {
+    expect(refs('<details>\n<summary>x</summary>\n\n![a](real.png)\n\n</details>\n')).toEqual([
+      'real.png',
+    ]);
+  });
+
+  it('REFUSES a raw-text block that never closes', () => {
+    expect(() => scan('<pre>\n![a](x.png)\n')).toThrow(UserError);
+    expect(() => scan('<pre>\n![a](x.png)\n')).toThrow(/never closed/);
+  });
+});
+
+/**
+ * Deliberate, and stated here so the trade is visible rather than assumed.
+ *
+ * CommonMark lets a code span cross a line break; this tool matches backtick
+ * runs within one line only. Crossing would let a stray backtick pair with
+ * another one several lines away and blank an embed in between, which is the
+ * failure the whole tool exists to prevent. Not crossing costs a report on an
+ * image the author can move onto one line.
+ */
+describe('a code span is matched within one line', () => {
+  it('reports an image inside a span written across a line break', () => {
+    expect(refs('text `![a](x.png)\nstill code` more\n')).toEqual(['x.png']);
+  });
+
+  it('ignores the same span written on one line', () => {
+    expect(refs('text `![a](x.png)` more\n')).toEqual([]);
+  });
+});
+
+describe('findings read down the post', () => {
+  // The two scanners used to run one after the other, so every markdown image
+  // was listed before every HTML one however the post was written.
+  it('orders an img tag above a markdown image that comes after it', () => {
+    expect(refs('<img src="first.png">\n\n![second](second.png)\n')).toEqual([
+      'first.png',
+      'second.png',
+    ]);
+  });
+});

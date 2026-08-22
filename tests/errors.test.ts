@@ -10,9 +10,8 @@ import {
   describeThrown,
   inFile,
   issuePath,
-  readJsonFile,
-  readTextFile,
 } from '../src/errors';
+import { readJsonFile, readTextFile } from '../src/sys/files';
 
 // Real zod issues rather than hand-written literals. An issue object invented
 // here would agree with the formatter by construction and prove nothing about

@@ -1,6 +1,6 @@
 import { z } from 'zod';
-import { writeFileSync } from 'node:fs';
-import { UserError, describeIssues, inFile, readJsonFile } from './errors';
+import { UserError, describeIssues, inFile } from './errors';
+import { readJsonFile, writeTextFile } from './sys/files';
 import type { Manifest } from './types';
 
 const manifestSchema = z
@@ -21,7 +21,7 @@ const manifestSchema = z
   .strict();
 
 export function writeManifest(path: string, m: Manifest): void {
-  writeFileSync(path, `${JSON.stringify(m, null, 2)}\n`, 'utf8');
+  writeTextFile(path, `${JSON.stringify(m, null, 2)}\n`);
 }
 
 // Validated on read, not just on write. A manifest is the checkable half of the

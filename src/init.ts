@@ -1,7 +1,7 @@
-import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
-import { inFile, readJsonFile } from './errors';
+import { inFile } from './errors';
+import { probe, readJsonFile } from './sys/files';
 import type { Capture, EvidenceConfig } from './types';
 
 // Detection is best-effort, so a package.json this tool cannot read scripts from
@@ -20,6 +20,9 @@ const cap = (
   requiresDocker = false,
 ): Capture => ({ name, mode: 'exec', command, dependsOn, requiresDocker, tier: 'cheap' });
 
+/** Detection asks a three-state probe: an unreadable file is not an absent one. */
+const present = (path: string): boolean => probe(path) !== 'absent';
+
 /**
  * Detection exists because setup cost, not feature depth, is the constraint at
  * 1-2 projects a week. Fifty projects times a hand-written config is hours of
@@ -33,7 +36,7 @@ export function detectCaptures(dir: string): Capture[] {
   const out: Capture[] = [];
   const pkgPath = join(dir, 'package.json');
 
-  if (existsSync(pkgPath)) {
+  if (present(pkgPath)) {
     let pkg: unknown;
     try {
       pkg = readJsonFile(pkgPath);
@@ -47,11 +50,11 @@ export function detectCaptures(dir: string): Capture[] {
     if (scripts.typecheck) {
       out.push(cap('typecheck-passing', 'npm run typecheck', ['src/**', 'tsconfig.json']));
     }
-  } else if (existsSync(join(dir, 'pyproject.toml')) || existsSync(join(dir, 'pytest.ini'))) {
+  } else if (present(join(dir, 'pyproject.toml')) || present(join(dir, 'pytest.ini'))) {
     out.push(cap('tests-passing', 'pytest', ['**/*.py', 'pyproject.toml']));
   }
 
-  if (existsSync(join(dir, 'docker-compose.yml')) || existsSync(join(dir, 'docker-compose.yaml'))) {
+  if (present(join(dir, 'docker-compose.yml')) || present(join(dir, 'docker-compose.yaml'))) {
     out.push(
       cap(
         'docker-compose-up',

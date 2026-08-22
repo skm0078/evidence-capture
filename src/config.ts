@@ -1,7 +1,7 @@
 import { z } from 'zod';
-import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { UserError, describeIssues, inFile, readJsonFile } from './errors';
+import { UserError, describeIssues, inFile } from './errors';
+import { probe, readJsonFile } from './sys/files';
 import type { EvidenceConfig } from './types';
 
 // .strict() is the whole security model. An unknown key - `content`, `html`,
@@ -46,8 +46,17 @@ export function loadConfig(dir: string): EvidenceConfig {
   const path = join(dir, 'evidence.config.json');
   // Kept apart from a malformed config on purpose: the remedy is different, and
   // this is what every command hits when it runs before init.
-  if (!existsSync(path)) {
+  const presence = probe(path);
+  if (presence === 'absent') {
     throw new UserError(`No evidence.config.json in ${dir}. Run: evidence init`);
+  }
+  // Only `absent` may suggest init. `existsSync` answered false on a permission
+  // error too, so an unreadable config was reported as a missing one and the
+  // remedy offered was to overwrite the file sitting right there.
+  if (presence === 'unreadable') {
+    throw new UserError(
+      `evidence.config.json in ${dir} exists but cannot be read. Fix its permissions, or replace it by hand - do not run evidence init, which would write over it.`,
+    );
   }
 
   let raw: unknown;
