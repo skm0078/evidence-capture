@@ -1,5 +1,5 @@
 import { UserError } from '../errors';
-import { columnsOf, type Line } from './lines';
+import { columnsFrom, type Line } from './lines';
 import type { Span } from './ref';
 
 export interface Blocks {
@@ -31,15 +31,26 @@ export const opensNewBlock = (line: Line): boolean =>
 /** A heading holds one line, so nothing in it continues onto the next. */
 export const isHeading = (line: Line): boolean => HEADING.test(line.content);
 
-/** Where a list item's content starts, or null when the line opens no item. */
+/**
+ * Where a list item's content starts, or null when the line opens no item.
+ *
+ * The gap is measured from the column just past the marker, which is where the
+ * author's spacing actually begins. Measured from column zero a tab came out
+ * one column too wide, so "-<TAB>" set the item's content at column 5 where
+ * CommonMark sets it at 4 - and every following line indented by one tab then
+ * looked shallower than its own item. It fell out of the item, was read against
+ * the margin instead, and four columns at the margin is an indented code block:
+ * a post whose images a renderer publishes reported no images at all.
+ */
 function itemIndent(line: Line): number | null {
   const m = LIST_MARKER.exec(line.content);
   if (m === null) return null;
   const marker = m[1] ?? '';
   const spacing = m[2] ?? '';
-  const gap = columnsOf(spacing);
+  const afterMarker = line.indent + marker.length;
+  const gap = columnsFrom(spacing, afterMarker);
   const width = spacing === '' || gap >= WIDE_MARKER ? 1 : gap;
-  return line.indent + marker.length + width;
+  return afterMarker + width;
 }
 
 /** A backtick fence's info string may not contain a backtick, or `a ` b` opens one. */

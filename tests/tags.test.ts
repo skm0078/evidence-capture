@@ -106,3 +106,39 @@ describe('the tag is read the way a browser reads it', () => {
     expect(refs('An <img> is how ![a](real.png) gets embedded.\n')).toEqual(['real.png']);
   });
 });
+
+/**
+ * A backtick inside a tag is part of an attribute value, not a code span. The
+ * masking pass ran first and did not know that, so an MDX template literal -
+ * the ordinary way to avoid repeating a directory across a series - had its two
+ * backticks paired and the path between them blanked. What reached the report
+ * was an opening brace, a run of spaces and a closing brace, and the remedy told
+ * the author to declare exactly that: a key whose only working spelling was a
+ * run of spaces as long as the path it had replaced.
+ */
+describe('backticks inside a tag are not a code span', () => {
+  const literal = '<Image src={`${base}/tests-passing.png`} width={800} />\n';
+
+  it('reports the template literal as the post writes it', () => {
+    expect(refs(literal)).toEqual(['{`${base}/tests-passing.png`}']);
+  });
+
+  it('says it cannot check what the expression resolves to', () => {
+    expect(scan(literal).refs[0]?.problem).toMatch(/computed at build time/);
+  });
+
+  it('does not swallow an image that follows the tag', () => {
+    expect(refs(`${literal}\n![a](real.png)\n`)).toEqual([
+      '{`${base}/tests-passing.png`}',
+      'real.png',
+    ]);
+  });
+
+  it('leaves a code span that wraps a whole tag alone, because that is prose', () => {
+    expect(refs('Use `<img loading=lazy>` for that.\n')).toEqual([]);
+  });
+
+  it('still masks an ordinary code span written beside a tag', () => {
+    expect(refs('<figure>x</figure> and `![a](x.png)` after it\n')).toEqual([]);
+  });
+});

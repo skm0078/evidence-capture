@@ -205,3 +205,35 @@ describe('findings read down the post', () => {
     ]);
   });
 });
+
+/**
+ * Where the marker sits decides what it is. At the start of a line, `<!--` opens
+ * an HTML block that runs to the end of the document, and with no closer this
+ * tool genuinely cannot tell comment from prose below it. Mid-line it is inline
+ * raw HTML instead, and inline raw HTML with no closer is not markup at all - a
+ * renderer publishes the characters, so a sentence naming the opener is a
+ * sentence, and refusing the post over it is the gate failing correct writing.
+ */
+describe('an unclosed comment marker mid-sentence is prose', () => {
+  it('lints a sentence that names the comment opener', () => {
+    const text = 'A comment opens with <!-- and everything after it is ignored.\n\n![a](real.png)\n';
+    expect(refs(text)).toEqual(['real.png']);
+  });
+
+  it('does not blank the rest of the line it appears on', () => {
+    expect(refs('Written <!-- like this, and ![a](real.png) still embeds.\n')).toEqual(['real.png']);
+  });
+
+  it('still refuses one that opens a line and never closes', () => {
+    expect(() => scan('<!-- never closed\n\n![a](x.png)\n')).toThrow(UserError);
+    expect(() => scan('<!-- never closed\n\n![a](x.png)\n')).toThrow(/never closed/);
+  });
+
+  it('still refuses one that opens a quoted line and never closes', () => {
+    expect(() => scan('> <!-- never closed\n\n![a](x.png)\n')).toThrow(/never closed/);
+  });
+
+  it('still masks a comment that does close', () => {
+    expect(refs('<!-- ![a](x.png) -->\n\n![b](real.png)\n')).toEqual(['real.png']);
+  });
+});

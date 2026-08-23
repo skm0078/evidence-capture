@@ -1,5 +1,6 @@
 import type { Frontmatter } from '../read/frontmatter';
 import { coverImage } from '../read/frontmatter';
+import { shortenDataUri } from './data-uri';
 import { scanImages } from './images';
 import { maskNonProse } from './mask';
 import { lineAt, type ImageRef } from './ref';
@@ -70,7 +71,10 @@ export function scanPost(text: string, fm: Frontmatter): ScanResult {
   const { visible, hidden, literal, fenceCount } = maskNonProse(text, fm.endOffset);
   const shown = scanImages(visible, literal);
 
-  const found = dedupe([...coverRef(text, fm), ...shown.refs]);
+  // Shortened before deduplication, so two embeds of the same inline image
+  // collapse the way two embeds of the same filename do.
+  const named = [...coverRef(text, fm), ...shown.refs].map(shortenDataUri);
+  const found = dedupe(named);
   // Sorted by line so the report reads down the post the way the author does.
   const refs = found.refs.sort((a, b) => a.line - b.line);
 

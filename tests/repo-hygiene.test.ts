@@ -82,3 +82,17 @@ describe('this repository holds no bytes a reader cannot see', () => {
     expect(bySize.slice(1).flat()).toEqual([]);
   });
 });
+
+/**
+ * The test above asserts the tree agrees with itself, and on Windows with
+ * core.autocrlf that agreement lasts until the next checkout. This tool counts
+ * lines and measures columns; its own repository should not be ambiguous about
+ * what a line ending is, so the answer is written down rather than inherited
+ * from whoever cloned it.
+ */
+describe('the line endings this repository depends on are pinned', () => {
+  it('pins text files to LF in .gitattributes', () => {
+    const rules = readFileSync(join(process.cwd(), '.gitattributes'), 'utf8');
+    expect(rules).toMatch(/^\* +text=auto +eol=lf$/m);
+  });
+});

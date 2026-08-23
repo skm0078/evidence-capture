@@ -17,18 +17,26 @@ export interface Line {
 }
 
 /**
- * Columns, not characters. A tab is one character and four columns, and every
- * block rule below is expressed as a number of columns of indentation.
+ * Columns, not characters, and measured from `from` rather than from zero.
+ *
+ * A tab is one character and however many columns are left before the next
+ * stop, so how wide it is depends on where it starts. A run of whitespace after
+ * a list marker starts at the column past that marker, and measuring it from
+ * zero instead made a tab four columns wide there where CommonMark makes it
+ * three - which moved the column every line inside that item was judged by.
  */
-export function columnsOf(text: string): number {
-  let columns = 0;
+export function columnsFrom(text: string, from: number): number {
+  let column = from;
   for (const ch of text) {
-    if (ch === ' ') columns++;
-    else if (ch === '\t') columns += TAB_STOP - (columns % TAB_STOP);
+    if (ch === ' ') column++;
+    else if (ch === '\t') column += TAB_STOP - (column % TAB_STOP);
     else break;
   }
-  return columns;
+  return column - from;
 }
+
+/** Leading whitespace of a line, which begins at column zero by definition. */
+export const columnsOf = (text: string): number => columnsFrom(text, 0);
 
 /**
  * Block-quote markers come off before any block rule looks at a line, because

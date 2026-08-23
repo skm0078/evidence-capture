@@ -116,6 +116,35 @@ function readTag(text: string, at: number): Tag | null {
   return null;
 }
 
+/**
+ * Where each tag begins and ends, so that what a tag carries is never read as
+ * markdown before the tag itself is read.
+ *
+ * The case that forced this is the ordinary way to avoid repeating a directory
+ * across a series: `<Image src={`${base}/tests-passing.png`} />`. Those two
+ * backticks are an MDX template literal, not a code span - but the code-span
+ * pass ran first, paired them, and blanked the path between them, so the ref
+ * arrived as a brace, a run of spaces and a brace. The remedy printed for it
+ * asked the author to declare exactly that, and the only key that worked was a
+ * run of spaces whose length varied with the path it had replaced.
+ */
+export function tagRanges(text: string): Span[] {
+  const ranges: Span[] = [];
+  let i = 0;
+  while (i < text.length) {
+    const at = text.indexOf('<', i);
+    if (at === -1) break;
+    const tag = readTag(text, at);
+    if (tag === null) {
+      i = at + 1;
+      continue;
+    }
+    ranges.push([at, tag.end]);
+    i = tag.end;
+  }
+  return ranges;
+}
+
 /** `<source>` also appears in video and audio, where it is not an image. */
 export function pictureRanges(text: string): Span[] {
   const ranges: Span[] = [];

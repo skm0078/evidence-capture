@@ -66,13 +66,32 @@ It reads every embed form a post can use — markdown, reference-style,
 and the dev.to `cover_image` key — because a
 fabricated screenshot is embedded with whichever one the platform accepts. It
 resolves a path or a URL back to the local evidence directory, since embedding
-by URL rather than path would otherwise walk straight around it.
+by URL rather than path would otherwise walk straight around it. Percent escapes
+are decoded first: `evidence/caf%C3%A9.png` and `evidence/load%20test.png` are
+what an editor writes on paste or drag-drop, and they name the same files their
+plain spellings do.
+
+An inline `data:` image is declared, never captured. It carries its own bytes, so
+there is no file to point at and no manifest that could ever back it — and
+exempting it would have made base64 the one spelling the gate had nothing to say
+about. The destination is the image itself, so the ref is printed as the media
+type and a short digest of the bytes, which is what goes in the declaration:
+
+```yaml
+---
+images:
+  "data:image/png;sha256-0123abcd": decoration
+---
+```
+
+Edit those bytes and the digest changes, which is a declaration going stale
+rather than a declaration silently covering a different image.
 
 Image refs inside code are not embeds. Fenced blocks — including ones indented
-under a list item or written inside a block quote — four-space indented blocks,
-inline code spans, HTML comments, and markdown written inside a `<pre>` or
-`<script>` block are all skipped, and the number skipped is printed, so a skip is
-never silent.
+under a list item, with tabs or with spaces, or written inside a block quote —
+four-space indented blocks, inline code spans, HTML comments, and markdown
+written inside a `<pre>` or `<script>` block are all skipped, and the number
+skipped is printed, so a skip is never silent.
 
 An evidence claim is checked rather than counted: the manifest is opened and
 validated against its schema, and the image file itself has to exist. A
@@ -96,8 +115,9 @@ run one way — the gate reports **no image** where a renderer might still publi
 one, which is a silent pass. Where the skip happens because something was
 masked, it is counted in the "image refs inside code ignored" line; where it
 happens because a tag was walked past, nothing marks it, and those are called
-out below. One limitation runs the other way and reports an image that would not
-publish; it is marked.
+out below. Four run the other way — they report or refuse where a renderer
+publishes cleanly — and each of those is marked. The first entry runs a third
+way again: it passes, on a manifest that describes a different file.
 
 **It reads the directory, not the repository.** URL resolution matches the
 configured evidence directory anywhere in the path. A URL pointing at another
@@ -105,15 +125,15 @@ repository's copy of the same filename resolves to the local manifest, which
 proves nothing about what the published post renders. Same for a URL on a host
 you do not control.
 
-**Some HTML block forms are not modelled** *(reports too much)*. Markdown inside
-`<pre>`, `<script>`, `<style>` and `<textarea>` is treated as literal text, which
-is what a renderer does. Markdown inside the other block-level HTML forms —
-`<div>`, `<table>`, `<details>` and the rest — is still scanned, so a markdown
-image written directly under a `<summary>` with no blank line before it is
-reported, even though a CommonMark renderer publishes the characters rather than
-the image. That direction was chosen deliberately: reporting is recoverable,
-skipping is not, and the platforms disagree with each other about that shape
-anyway.
+**Some HTML block forms are not modelled** *(fails a correct post)*. Markdown
+inside `<pre>`, `<script>`, `<style>` and `<textarea>` is treated as literal
+text, which is what a renderer does. Markdown inside the other block-level HTML
+forms — `<div>`, `<table>`, `<details>` and the rest — is still scanned, so a
+markdown image written directly under a `<summary>` with no blank line before
+it is reported, even though a CommonMark renderer publishes the characters
+rather than the image. That direction was chosen deliberately: reporting is
+recoverable, skipping is not, and the platforms disagree with each other about
+that shape anyway.
 
 **Inline HTML is matched more loosely than CommonMark allows.** A `<` in prose
 followed by a letter, with a `>` later on the same paragraph, is read as a tag
@@ -129,27 +149,44 @@ That report names backticks as one of its remedies for the same reason, and the
 ref it prints (`<img>`) is a declaration key like any other.
 
 **Backticks and comment markers inside an HTML block still mask.** A backtick
-pair or a `<!--` written inside a `<pre>` block blanks what follows it, even
-though a renderer would not.
+pair inside a `<pre>` block blanks what it encloses, and a `<!-- … -->` there
+blanks itself, even though a renderer would not. A `<!--` that opens a line
+inside one and never closes refuses the post outright, for the same reason it
+does anywhere else: with no closer, comment and prose below it are the same
+text.
 
 **Backtick runs are paired by length within a block.** A code span may cross a
 hard wrap, as CommonMark says, but only as far as the blank line, list item,
 heading or change of quote depth that ends the block — a renderer parses inlines
-one block at a time, and so does this. Two divergences remain inside that bound:
-a backslash-escaped backtick is still read as a delimiter, and an odd number of
-backticks in one block can pair the wrong two. Either can blank an embed, and
-either way it is counted as ignored rather than passing in silence.
+one block at a time, and so does this. Backticks written inside a tag are not
+delimiters at all, so an MDX template literal in a `src` is left intact. Two
+divergences remain inside that bound: a backslash-escaped backtick is still read
+as a delimiter, and an odd number of backticks in one block can pair the wrong
+two. Either can blank an embed, and either way it is counted as ignored rather
+than passing in silence.
+
+**An abrupt-closing comment is not recognised** *(fails a correct post)*.
+CommonMark ends a comment at `<!-->` and `<!--->`; this tool looks for `-->`
+and does not. Written mid-line with no `-->` after it the marker is read as
+prose, which is the same answer a renderer gives; written at the start of a
+line it refuses the post, and with a `-->` further down it blanks everything in
+between.
 
 **`<base href>` is ignored,** so a relative path is resolved as written rather
 than against a document base the post may have set.
 
-**Link reference definitions are read wherever they appear,** including inside a
-block quote, where a renderer may not treat them as definitions.
+**A link reference definition inside a block quote is missed** *(fails a
+correct post)*. CommonMark puts one in the document's reference map wherever it
+is written, so `> [shot]: evidence/shot.png` defines `shot` for the whole post.
+This tool reads definitions only at the margin, so an image using that label is
+reported as a label with no definition — a FAIL on an image that does publish.
+Written unquoted, the same definition resolves.
 
-**Inline SVG `<image>` is reported as unreadable.** An `<image>` tag is treated as
-the HTML `img` it becomes in a document body; inside `<svg>` it uses `href`
-rather than `src`, so the gate says it cannot check it instead of resolving it.
-Like every embed it cannot read, it can be declared under the ref as printed.
+**Inline SVG `<image>` is reported as unreadable** *(fails a correct post)*. An
+`<image>` tag is treated as the HTML `img` it becomes in a document body;
+inside `<svg>` it uses `href` rather than `src`, so the gate says it cannot
+check it instead of resolving it. Like every embed it cannot read, it can be
+declared under the ref as printed.
 
 None of these are being chased one at a time. Each patch narrows the gap between
 this scanner and a real renderer by guessing at the renderer, and a wrong guess

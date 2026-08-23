@@ -1,0 +1,15 @@
+# This tool's correctness depends on line endings: it counts lines, measures
+# columns, and refuses a post that mixes its own endings. Its own tree must not
+# be ambiguous about them. With core.autocrlf=true and no rule here, the working
+# tree is rewritten to CRLF on the next checkout on Windows, and every later
+# diff carries lines nobody changed.
+* text=auto eol=lf
+
+# Byte-for-byte, so a rendered capture and a manifest stay comparable.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.webp binary
+*.ico binary
+*.pdf binary

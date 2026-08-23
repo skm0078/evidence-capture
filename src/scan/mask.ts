@@ -1,5 +1,6 @@
 import { UserError } from '../errors';
 import { findBlocks, isHeading, opensNewBlock } from './blocks';
+import { tagRanges } from './html';
 import { toLines } from './lines';
 import type { Span } from './ref';
 
@@ -75,6 +76,24 @@ function proseRuns(text: string, masked: Uint8Array): Span[] {
   return runs;
 }
 
+/**
+ * The same text with every backtick inside a tag replaced by a space, so the
+ * pass below cannot see one. A backtick in an attribute value is part of the
+ * value; only a renderer's inline parser makes a code span, and it never looks
+ * inside a tag. Character for character, so every offset still lines up with the
+ * file.
+ */
+function outsideTags(text: string, masked: Uint8Array): string {
+  const tags = tagRanges(render(text, masked, false));
+  let out = '';
+  let at = 0;
+  for (const [from, to] of tags) {
+    out += text.slice(at, from) + text.slice(from, to).replace(/`/g, BLANK);
+    at = to;
+  }
+  return out + text.slice(at);
+}
+
 /** The end of the next backtick run of exactly `length` before `to`, or -1. */
 function closingRun(text: string, from: number, to: number, length: number): number {
   let i = from;
@@ -108,16 +127,17 @@ function closingRun(text: string, from: number, to: number, length: number): num
  * is visible on every run rather than silent.
  */
 function maskCodeSpans(text: string, masked: Uint8Array): void {
+  const delimiters = outsideTags(text, masked);
   for (const [runStart, runEnd] of proseRuns(text, masked)) {
     let i = runStart;
     while (i < runEnd) {
-      if (text[i] !== '`') {
+      if (delimiters[i] !== '`') {
         i++;
         continue;
       }
       let openEnd = i;
-      while (openEnd < runEnd && text[openEnd] === '`') openEnd++;
-      const closeStart = closingRun(text, openEnd, runEnd, openEnd - i);
+      while (openEnd < runEnd && delimiters[openEnd] === '`') openEnd++;
+      const closeStart = closingRun(delimiters, openEnd, runEnd, openEnd - i);
 
       // An unmatched run is literal text, so what follows it stays visible.
       if (closeStart === -1) {
@@ -130,6 +150,12 @@ function maskCodeSpans(text: string, masked: Uint8Array): void {
   }
 }
 
+/** Nothing but whitespace and block-quote markers before it on its own line. */
+function opensLine(text: string, at: number): boolean {
+  const start = text.lastIndexOf('\n', at - 1) + 1;
+  return /^[ \t>]*$/.test(text.slice(start, at));
+}
+
 /** A commented-out image is not an embed on any platform this tool targets. */
 function maskComments(text: string, masked: Uint8Array): void {
   const visible = render(text, masked, false);
@@ -139,6 +165,17 @@ function maskComments(text: string, masked: Uint8Array): void {
     if (open === -1) return;
     const close = visible.indexOf('-->', open + 4);
     if (close === -1) {
+      // Where it sits decides what it is. Beginning a line, `<!--` opens an HTML
+      // block that runs to the end of the document, and with no closer anywhere
+      // this tool genuinely cannot tell comment from prose below it. Mid-line it
+      // is inline raw HTML instead, and inline raw HTML with no closer is not
+      // markup at all - a renderer publishes the characters, so "a comment opens
+      // with <!--" is a sentence, and refusing the post over it would be the
+      // gate failing ordinary writing.
+      if (!opensLine(visible, open)) {
+        from = open + 4;
+        continue;
+      }
       const line = visible.slice(0, open).split('\n').length;
       throw new UserError(
         `an HTML comment opens on line ${line} and is never closed - this tool cannot tell comment from prose below it`,

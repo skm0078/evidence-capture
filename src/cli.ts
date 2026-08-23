@@ -139,7 +139,6 @@ function cmdLint(paths: string[]): number {
 
   // Reported as each post is examined, not collected first: whatever went wrong
   // on the last post must not cost the reader the verdicts already reached.
-  // One stream for the whole report.
   //
   // Findings went to stdout and the remedies that answer them to stderr, so
   // redirecting either half left the other half talking about nothing: a FAIL

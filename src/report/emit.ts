@@ -33,16 +33,6 @@ const ZERO_WIDTH_NO_BREAK_SPACE = 0xfeff;
 const ONE_BYTE = 0xff;
 
 /**
- * A character is dangerous here when a reader cannot see it but a terminal acts
- * on it. Control codes were the first kind found; the direction and zero-width
- * controls are the same defect in a form that survives an escape filter. U+202E
- * in a ref reverses the rest of the line it lands on, so the filename the reader
- * sees is not the filename the gate checked - on the FAIL line saying so.
- *
- * Written as code points rather than as characters, so this file stays free of
- * the bytes it exists to neutralise.
- */
-/**
  * A space that is not the space key. `evidence/my shot.png` and the same name
  * holding U+00A0 are different files, and they printed identically - so a FAIL
  * naming the second one read as a FAIL naming the first, and the author kept
@@ -58,6 +48,16 @@ const looksLikeSpace = (code: number): boolean =>
   code === MEDIUM_MATHEMATICAL_SPACE ||
   code === IDEOGRAPHIC_SPACE;
 
+/**
+ * A character is dangerous here when a reader cannot see it but a terminal acts
+ * on it. Control codes were the first kind found; the direction and zero-width
+ * controls are the same defect in a form that survives an escape filter. U+202E
+ * in a ref reverses the rest of the line it lands on, so the filename the reader
+ * sees is not the filename the gate checked - on the FAIL line saying so.
+ *
+ * The code points above are written as numbers rather than as characters, so
+ * this file stays free of the bytes it exists to neutralise.
+ */
 function invisible(code: number): boolean {
   return (
     code < FIRST_PRINTABLE ||

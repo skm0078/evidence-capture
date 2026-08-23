@@ -153,7 +153,7 @@ describe('the summary and the advice match the findings', () => {
     const dir = sandbox({ 'evidence.config.json': CONFIG, 'p.md': UNREADABLE });
     const r = run(['lint', 'p.md'], dir);
     expect(r.code).toBe(1);
-    expect(r.stdout).toMatch(/has to be rewritten before it can be checked/);
+    expect(r.stdout).toMatch(/rewrite it so it can be read, or declare what it claims/);
   });
 
   // Capturing and declaring are both beside the point for an embed the tool

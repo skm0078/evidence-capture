@@ -56,7 +56,7 @@ describe('the remedy for an embed that cannot be rewritten', () => {
     const r = run(['lint', 'p.md'], dir);
     expect(r.code).toBe(1);
     expect(r.stdout).toMatch(/FAIL \{heroImage\}/);
-    expect(r.stdout).toMatch(/under the ref exactly as it is printed above/);
+    expect(r.stdout).toMatch(/the ref exactly as printed above, braces and all/);
     expect(r.stdout).toContain('"{heroImage}": explanation');
   });
 });
@@ -129,5 +129,46 @@ describe('library warnings are contained by volume as well as by shape', () => {
     const r = run(['lint', ...names(9)], dir);
     expect(r.code).toBe(0);
     expect(r.stdout.split('\n').filter((l) => l === '  no images to check')).toHaveLength(9);
+  });
+});
+
+/**
+ * Advice that is not addressed to anything is advice about nothing. The blocks
+ * used to print one after another with no line joining them to the failures
+ * above, so a post carrying an uncaptured screenshot, an unreadable tag and an
+ * inline image got three paragraphs and no way to tell which answered which.
+ *
+ * The `fix` block also opened on "rewrite it", with the declaration route eleven
+ * lines below - and the commonest embed it is printed for, a src a bundler
+ * resolves, is precisely the one that cannot be rewritten.
+ */
+describe('each remedy says which findings it answers', () => {
+  const MIXED = [
+    '![a](hand-made.png)',
+    '',
+    '<img src={hero} />',
+    '',
+    '![c](evidence/nope.png)',
+  ].join('\n');
+
+  const lintMixed = (): ReturnType<typeof run> => {
+    const dir = sandbox({ 'evidence.config.json': CONFIG, 'p.md': `${MIXED}\n` });
+    return run(['lint', 'p.md'], dir);
+  };
+
+  it('heads every remedy block with the refs it is for', () => {
+    const r = lintMixed();
+    expect(r.code).toBe(1);
+    expect(r.stdout.split('\n').filter((l) => l === 'For:')).toHaveLength(3);
+    expect(r.stdout).toMatch(/For:\n {2}hand-made\.png {2}\(line 1\)\nCapture it, or declare it/);
+    expect(r.stdout).toMatch(/For:\n {2}evidence\/nope\.png {2}\(line 5\)\nAn image under the/);
+    expect(r.stdout).toMatch(/For:\n {2}\{hero\} {2}\(line 3\)\nAn embed this tool could not read/);
+  });
+
+  it('opens the unreadable-embed advice on both routes, not on the impossible one', () => {
+    const lines = lintMixed().stdout.split('\n');
+    const at = lines.indexOf('An embed this tool could not read is reported rather than skipped. Either');
+    expect(at).toBeGreaterThan(-1);
+    expect(lines[at + 1]).toBe('rewrite it so it can be read, or declare what it claims.');
   });
 });

@@ -1,6 +1,29 @@
 import { posix } from 'node:path';
 
+/** Runs of escapes are decoded together, because one character may be several. */
+const PERCENT_ESCAPES = /(?:%[0-9A-Fa-f]{2})+/g;
+
 /**
+ * Percent escapes are how a URL spells a character a path may not carry
+ * literally, and decoding them is the reader's half of the round trip. A
+ * malformed escape is left exactly as written rather than throwing: this runs on
+ * whatever an author typed, and refusing the whole post over one stray `%` would
+ * be the gate failing a correct post.
+ */
+function decodeEscapes(path: string): string {
+  return path.replace(PERCENT_ESCAPES, (run) => {
+    try {
+      return decodeURIComponent(run);
+    } catch {
+      return run;
+    }
+  });
+}
+
+/**
+ * The path a reader's browser actually fetches: no query, no fragment, and
+ * percent escapes resolved back to the characters they stand for.
+ *
  * A query string and a fragment address a response, not a file, and a browser
  * strips both before it fetches anything. Left attached they decided verdicts
  * in both directions: `evidence/x.png?raw=1` - the ordinary GitHub raw form -
@@ -8,12 +31,22 @@ import { posix } from 'node:path';
  * `fabricated.png#/evidence/real.png` passed, because the marker search found
  * the evidence directory inside the part no reader ever sees.
  *
- * The fragment comes off first: a `?` after a `#` belongs to the fragment.
+ * The fragment comes off first: a `?` after a `#` belongs to the fragment. The
+ * escapes come off last, for the same reason in miniature: `%23` is a hash in
+ * the filename, and decoding before the split would have turned it into the
+ * fragment marker and thrown the rest of the name away.
+ *
+ * Encoded spellings are not exotic. `evidence/caf%C3%A9.png` and
+ * `evidence/load%20test.png` are what an editor writes on paste or drag-drop,
+ * and what a CommonMark renderer emits for the same destination written plainly.
+ * Sought under the encoded name, the manifest was never found - and no
+ * declaration could rescue it either, because a path under the evidence
+ * directory is answered by a manifest or not at all.
  */
-export function stripLocation(ref: string): string {
+export function fetchedPath(ref: string): string {
   const [beforeFragment = ''] = ref.split('#');
   const [path = ''] = beforeFragment.split('?');
-  return path;
+  return decodeEscapes(path);
 }
 
 /**
@@ -36,7 +69,7 @@ export function resolveToEvidence(ref: string, evidenceDir: string): string | nu
   const dir = evidenceDir.replace(/\\/g, '/').replace(/^\.\//, '').replace(/\/+$/, '');
   if (dir === '') return null;
 
-  const path = stripLocation(ref).replace(/\\/g, '/');
+  const path = fetchedPath(ref).replace(/\\/g, '/');
   const marker = `/${dir}/`;
   const at = path.indexOf(marker);
   if (at !== -1) return `${dir}/${posix.basename(path.slice(at + marker.length))}`;

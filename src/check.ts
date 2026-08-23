@@ -10,7 +10,8 @@ import { join, posix } from 'node:path';
 import { UserError } from './errors';
 import { readManifest } from './manifest';
 import type { ImageKind } from './read/declarations';
-import { manifestFor, resolveToEvidence, stripLocation } from './resolve';
+import { fetchedPath, manifestFor, resolveToEvidence } from './resolve';
+import { isDataUri } from './scan/data-uri';
 import type { ImageRef } from './scan/ref';
 import { probe } from './sys/files';
 
@@ -20,7 +21,7 @@ import { probe } from './sys/files';
  * the only remedy there is to capture it or move it, and a gate that gives an
  * unfollowable instruction is a gate that gets switched off.
  */
-export type Remedy = 'none' | 'declare' | 'capture' | 'fix';
+export type Remedy = 'none' | 'declare' | 'capture' | 'fix' | 'inline';
 
 export interface ImageFinding {
   ref: string;
@@ -80,12 +81,13 @@ function checkEvidence(ref: ImageRef, repoRoot: string, evidencePath: string): I
 
 /**
  * A declaration is matched against the path a reader fetches, so `hero.jpg`
- * still covers `hero.jpg?v=2`. For a ref this tool could not read there is no
- * path to strip, so the key is the ref exactly as the finding prints it - which
- * is the only spelling an author can be told to copy.
+ * still covers `hero.jpg?v=2` and `caf%C3%A9.png` is covered by the accented
+ * name an author would type. The ref as written is tried first, because for a
+ * ref this tool could not read there is no path to strip, and the printed
+ * spelling is the only one an author can be told to copy.
  */
 function declarationOf(ref: string, declared: Map<string, ImageKind>): ImageKind | undefined {
-  const path = stripLocation(ref);
+  const path = fetchedPath(ref);
   return declared.get(ref) ?? declared.get(path) ?? declared.get(posix.basename(path));
 }
 
@@ -124,6 +126,26 @@ export function checkRef(
       ok: false,
       reason: ref.problem,
       remedy: 'fix',
+    };
+  }
+
+  // An inline image needs a declaration and can never need a manifest.
+  //
+  // The bytes are in the post, so there is no file to capture and no path to
+  // resolve - which is why this is answered before the evidence directory is
+  // consulted at all. Exempting it instead was the tempting reading, and it is
+  // the wrong one: a fabricated screenshot pasted in as base64 would then be the
+  // one embed the gate had nothing to say about, which is the whole failure this
+  // tool exists to stop, reachable by anyone who knows the trick.
+  if (isDataUri(ref.ref)) {
+    if (kind !== undefined) return declaredFinding(ref, kind);
+    return {
+      ref: ref.ref,
+      line: ref.line,
+      kind: 'undeclared',
+      ok: false,
+      reason: 'inline image data, which no manifest can back - declare what it claims',
+      remedy: 'inline',
     };
   }
 
