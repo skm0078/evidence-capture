@@ -85,4 +85,26 @@ describe('paths are printed the way a post writes them', () => {
       'evidence/tests-passing.png',
     );
   });
+
+  // A static site serves out of a publishing root the URL does not carry, so
+  // captures in public/evidence are fetched as /evidence/... . Matching only
+  // the configured path meant a correct post failed for an image the tool had
+  // captured itself, and neither printed remedy was available.
+  it('resolves a served path that drops the publishing root', () => {
+    expect(resolveToEvidence('/evidence/tests-passing.png', 'public/evidence')).toBe(
+      'public/evidence/tests-passing.png',
+    );
+    expect(resolveToEvidence('evidence/tests-passing.png', 'public/evidence')).toBe(
+      'public/evidence/tests-passing.png',
+    );
+  });
+
+  // The suffix match is anchored on the whole directory rather than searched
+  // for. A search would let an unrelated directory borrow a manifest that
+  // describes a different file.
+  it('does not let an unrelated directory ending in the same name resolve', () => {
+    expect(resolveToEvidence('/vendor/evidence/tests-passing.png', 'public/evidence')).toBeNull();
+    expect(resolveToEvidence('/a/b/evidence/tests-passing.png', 'public/evidence')).toBeNull();
+    expect(resolveToEvidence('/tests-passing.png', 'public/evidence')).toBeNull();
+  });
 });

@@ -43,6 +43,34 @@ export function resolveToEvidence(ref: string, evidenceDir: string): string | nu
   if (path.startsWith(`${dir}/`) || path.startsWith(`./${dir}/`)) {
     return `${dir}/${posix.basename(path)}`;
   }
+  return servedAsRootedSuffix(path, dir);
+}
+
+/**
+ * A static site serves files out of a publishing root that the URL does not
+ * contain: captures land in `public/evidence`, and the reader fetches
+ * `/evidence/shot.png`. Neither branch above sees those as the same file, so a
+ * correct post failed as "neither captured nor declared" for an image the tool
+ * had captured itself - and both remedies it printed were wrong, because the
+ * image was already captured and calling a real run `decoration` is a lie.
+ *
+ * Matching is anchored on the whole directory rather than searched for, unlike
+ * the full-directory branch above, which has to keep scanning because a
+ * raw.githubusercontent URL carries the repo and branch in front of it. A
+ * search on a short suffix would make `/vendor/evidence/x.png` resolve to a
+ * manifest describing a different file entirely.
+ */
+function servedAsRootedSuffix(path: string, dir: string): string | null {
+  const segments = dir.split('/');
+  const refDir = posix.dirname(path.replace(/^\.?\//, ''));
+  if (refDir === '.' || refDir === '') return null;
+
+  // Only proper suffixes: the full directory is the branch above.
+  for (let from = 1; from < segments.length; from += 1) {
+    if (refDir === segments.slice(from).join('/')) {
+      return `${dir}/${posix.basename(path)}`;
+    }
+  }
   return null;
 }
 
