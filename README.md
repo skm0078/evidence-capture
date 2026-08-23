@@ -48,6 +48,19 @@ images:
 **`evidence` is not**, because that is the claim a manifest exists to back.
 Silence is not a pass: an undeclared image with no manifest fails.
 
+Some embeds cannot be resolved here at all — an MDX `<Image src={heroImage} />`
+is resolved by a bundler, and a reference-style image whose label has no
+definition points at nothing. Those are reported rather than skipped, and they
+are declarable too: the key is the ref exactly as the FAIL line prints it,
+braces and all.
+
+```yaml
+---
+images:
+  "{heroImage}": explanation
+---
+```
+
 It reads every embed form a post can use — markdown, reference-style,
 `<img>`, the `<image>` and MDX `<Image>` spellings of it, `<picture>`/`srcset`,
 and the dev.to `cover_image` key — because a
@@ -67,15 +80,24 @@ manifest-shaped filename with nothing behind it does not pass.
 
 Every run prints what it examined — the encoding, the line count, and where
 every ref went — on a pass as much as on a failure. A gate that says nothing
-cannot be distinguished from a gate that read nothing.
+cannot be distinguished from a gate that read nothing. There is one finding line
+per destination, so a post that embeds the same file twice says so on its own
+line rather than quietly counting it once.
+
+The whole report — census, findings, summary and remedies — goes to stdout, and
+the exit code carries the verdict. stderr is left for what is not a report: a
+usage message, an unreadable config, a contained library warning.
 
 ## Known limitations
 
 The gate models a renderer; it is not one. These are the places the model is
 known to differ, listed so you can judge how far to trust a pass. Most of them
 run one way — the gate reports **no image** where a renderer might still publish
-one, which is a silent pass. Two run the other way and report an image that would
-not publish; those are marked.
+one, which is a silent pass. Where the skip happens because something was
+masked, it is counted in the "image refs inside code ignored" line; where it
+happens because a tag was walked past, nothing marks it, and those are called
+out below. One limitation runs the other way and reports an image that would not
+publish; it is marked.
 
 **It reads the directory, not the repository.** URL resolution matches the
 configured evidence directory anywhere in the path. A URL pointing at another
@@ -86,26 +108,37 @@ you do not control.
 **Some HTML block forms are not modelled** *(reports too much)*. Markdown inside
 `<pre>`, `<script>`, `<style>` and `<textarea>` is treated as literal text, which
 is what a renderer does. Markdown inside the other block-level HTML forms —
-`<div>`, `<table>` and the rest — is still scanned, so an image written there is
-reported even though a renderer would publish the characters rather than the
-image. That direction was chosen deliberately: reporting is recoverable, skipping
-is not.
+`<div>`, `<table>`, `<details>` and the rest — is still scanned, so a markdown
+image written directly under a `<summary>` with no blank line before it is
+reported, even though a CommonMark renderer publishes the characters rather than
+the image. That direction was chosen deliberately: reporting is recoverable,
+skipping is not, and the platforms disagree with each other about that shape
+anyway.
 
 **Inline HTML is matched more loosely than CommonMark allows.** A `<` in prose
 followed by a letter, with a `>` later on the same paragraph, is read as a tag
-and skipped over. An image written between those two characters is not reported.
+and skipped over. An image written between those two characters is not reported,
+and nothing counts it.
+
+**A tag carrying no attributes at all is prose.** `The <Image> component wants a
+width` is a sentence, and an `<img>` with nothing on it displays no image, so
+neither is treated as an embed. A tag that carries attributes but no source this
+tool can read — including a JSX spread — is still reported, because a spread does
+carry a source and a sentence does not, and the two are the same shape from here.
+That report names backticks as one of its remedies for the same reason, and the
+ref it prints (`<img>`) is a declaration key like any other.
 
 **Backticks and comment markers inside an HTML block still mask.** A backtick
 pair or a `<!--` written inside a `<pre>` block blanks what follows it, even
 though a renderer would not.
 
-**A code span must open and close on one line** *(reports too much)*. CommonMark
-lets one cross a line break; this does not. An image inside a span
-written across two lines is reported. Put the span on one line and it is skipped.
-The trade is deliberate:
-crossing lines would let a stray backtick pair with another several lines away
-and blank an embed in between, and that error has no remedy the author can be
-offered.
+**Backtick runs are paired by length within a block.** A code span may cross a
+hard wrap, as CommonMark says, but only as far as the blank line, list item,
+heading or change of quote depth that ends the block — a renderer parses inlines
+one block at a time, and so does this. Two divergences remain inside that bound:
+a backslash-escaped backtick is still read as a delimiter, and an odd number of
+backticks in one block can pair the wrong two. Either can blank an embed, and
+either way it is counted as ignored rather than passing in silence.
 
 **`<base href>` is ignored,** so a relative path is resolved as written rather
 than against a document base the post may have set.
@@ -116,6 +149,7 @@ block quote, where a renderer may not treat them as definitions.
 **Inline SVG `<image>` is reported as unreadable.** An `<image>` tag is treated as
 the HTML `img` it becomes in a document body; inside `<svg>` it uses `href`
 rather than `src`, so the gate says it cannot check it instead of resolving it.
+Like every embed it cannot read, it can be declared under the ref as printed.
 
 None of these are being chased one at a time. Each patch narrows the gap between
 this scanner and a real renderer by guessing at the renderer, and a wrong guess

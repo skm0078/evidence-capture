@@ -23,26 +23,26 @@ describe('lint refuses bad input without crashing', () => {
     const r = run(['lint', 'posts/evidence-value.md'], lab);
     expectNoCrash(r);
     expect(r.code).toBe(1);
-    expect(r.stderr).toContain('images["d.png"]');
-    expect(r.stderr).toMatch(/got "evidence"/);
-    expect(r.stderr).toMatch(/only explanation or decoration may be declared/);
-    expect(r.stderr).toMatch(/manifest is what proves an image is evidence/);
-    expect(r.stderr).toMatch(/needs no declaration/);
+    expect(r.stdout).toContain('images["d.png"]');
+    expect(r.stdout).toMatch(/got "evidence"/);
+    expect(r.stdout).toMatch(/only explanation or decoration may be declared/);
+    expect(r.stdout).toMatch(/manifest is what proves an image is evidence/);
+    expect(r.stdout).toMatch(/needs no declaration/);
   });
 
   it('reports broken frontmatter with the line it is on', () => {
     const r = run(['lint', 'posts/broken-yaml.md'], lab);
     expectNoCrash(r);
     expect(r.code).toBe(1);
-    expect(r.stderr).toMatch(/frontmatter is not valid YAML/);
-    expect(r.stderr).toMatch(/line 3/);
+    expect(r.stdout).toMatch(/frontmatter is not valid YAML/);
+    expect(r.stdout).toMatch(/line 3/);
   });
 
   it('reports a directory instead of failing on the read', () => {
     const r = run(['lint', 'posts'], lab);
     expectNoCrash(r);
     expect(r.code).toBe(1);
-    expect(r.stderr).toMatch(/is a directory, not a file/);
+    expect(r.stdout).toMatch(/is a directory, not a file/);
   });
 
   // A missing file is not a missing image, and telling an author to declare an
@@ -51,9 +51,9 @@ describe('lint refuses bad input without crashing', () => {
     const r = run(['lint', 'posts/nope.md'], lab);
     expectNoCrash(r);
     expect(r.code).toBe(1);
-    expect(r.stderr).toMatch(/file not found/);
-    expect(r.stderr).toMatch(/1 post\(s\) could not be linted/);
-    expect(r.stderr).not.toMatch(/neither captured nor declared/);
+    expect(r.stdout).toMatch(/file not found/);
+    expect(r.stdout).toMatch(/1 post\(s\) could not be linted/);
+    expect(r.stdout).not.toMatch(/neither captured nor declared/);
   });
 
   // One bad post used to abort the run, hiding the verdict on every post after
@@ -62,7 +62,7 @@ describe('lint refuses bad input without crashing', () => {
     const r = run(['lint', 'posts/evidence-value.md', 'posts/clean.md'], lab);
     expectNoCrash(r);
     expect(r.code).toBe(1);
-    expect(r.stderr).toMatch(/got "evidence"/);
+    expect(r.stdout).toMatch(/got "evidence"/);
     expect(r.stdout).toContain('posts/clean.md');
     expect(r.stdout).toMatch(/ok {3}d\.png/);
     expect(r.stdout).toMatch(/manifest present/);
@@ -82,8 +82,8 @@ describe('lint still behaves as it did for input it can read', () => {
     const r = run(['lint', 'posts/undeclared.md'], lab);
     expect(r.code).toBe(1);
     expect(r.stdout).toMatch(/FAIL \.\/screenshots\/hand-made\.png/);
-    expect(r.stderr).toMatch(/1 image neither captured nor declared\./);
-    expect(r.stderr).toMatch(/"diagram.png": explanation {3}# a diagram, not a real run/);
+    expect(r.stdout).toMatch(/1 image neither captured nor declared\./);
+    expect(r.stdout).toMatch(/"diagram.png": explanation {3}# a diagram, not a real run/);
   });
 });
 

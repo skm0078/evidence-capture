@@ -1,5 +1,5 @@
 import type { Census, ImageFinding, LintResult, Remedy } from '../lint';
-import { err, indent, out, safeValue } from './emit';
+import { indent, out, safeValue } from './emit';
 
 const plural = (n: number, noun: string): string => `${n} ${noun}${n === 1 ? '' : 's'}`;
 
@@ -16,6 +16,13 @@ function printCensus(c: Census): void {
     out(
       `  ${plural(c.total, 'image')}: ${c.withManifest} with manifest, ${c.declared} declared, ${c.failing} failing`,
     );
+  }
+  // One line per destination, so a destination embedded twice is one finding.
+  // Said out loud, because the count above it is a count of destinations and it
+  // is printed under the word "images".
+  if (c.repeats > 0) {
+    const verb = c.repeats === 1 ? 'points' : 'point';
+    out(`  ${plural(c.repeats, 'further embed')} ${verb} at a destination already listed`);
   }
   out(
     `  ${plural(c.fenceCount, 'code fence')}, ${plural(c.ignoredInCode, 'image ref')} inside code ignored`,
@@ -53,13 +60,23 @@ const ADVICE: Record<Remedy, readonly string[]> = {
     'An embed this tool could not read has to be rewritten before it can be checked:',
     'give the tag a literal src, define the [label]: the image points at, or put a',
     'path containing spaces in <angle brackets>.',
+    'If you were naming a tag in a sentence rather than embedding anything, wrap it',
+    'in backticks - "use <img loading=lazy>" is a tag to a renderer, and telling you',
+    'to give your own sentence a src is advice nobody can follow.',
+    'Some cannot be rewritten - an imported binding is the only form next/image',
+    'optimises, and a bundler, not this tool, decides what it resolves to. Declare',
+    'those in frontmatter under the ref exactly as it is printed above, braces and',
+    'all:',
+    '  images:',
+    '    "{heroImage}": explanation',
   ],
 };
 
+/** On the same stream as the findings, or half of the output means nothing. */
 export function printRemedies(findings: readonly ImageFinding[]): void {
   for (const [remedy, advice] of Object.entries(ADVICE)) {
     if (advice.length > 0 && findings.some((f) => f.remedy === remedy)) {
-      for (const line of advice) err(line);
+      for (const line of advice) out(line);
     }
   }
 }

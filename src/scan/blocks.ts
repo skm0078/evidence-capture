@@ -20,6 +20,17 @@ const MAX_BLOCK_INDENT = 3;
 /** Past four columns of spacing CommonMark puts the item's content one column along. */
 const WIDE_MARKER = 5;
 
+/**
+ * A line that starts a block of its own rather than continuing the one above.
+ * Inlines are parsed one block at a time, so this is as far as a code span or
+ * any other inline construct from the line above may reach.
+ */
+export const opensNewBlock = (line: Line): boolean =>
+  isHeading(line) || LIST_MARKER.test(line.content);
+
+/** A heading holds one line, so nothing in it continues onto the next. */
+export const isHeading = (line: Line): boolean => HEADING.test(line.content);
+
 /** Where a list item's content starts, or null when the line opens no item. */
 function itemIndent(line: Line): number | null {
   const m = LIST_MARKER.exec(line.content);
@@ -62,6 +73,12 @@ function endOfFence(lines: Line[], open: number, marker: string, base: number, q
   );
 }
 
+/**
+ * The refusal names the fix, because the likeliest cause of it is not markup at
+ * all: a sentence that begins "<pre> is what you reach for" opens a block on
+ * every CommonMark renderer, and everything below it stops being markdown. The
+ * author's fix is backticks, and the message used to leave them to guess that.
+ */
 function endOfHtmlBlock(lines: Line[], open: number, kind: string, quote: number): number {
   const closer = new RegExp(`</${kind}>`, 'i');
   for (let j = open; j < lines.length; j++) {
@@ -71,7 +88,7 @@ function endOfHtmlBlock(lines: Line[], open: number, kind: string, quote: number
     if (j > open && !line.blank && line.quote < quote) return j - 1;
   }
   throw new UserError(
-    `a <${kind}> block opens on line ${open + 1} and is never closed - this tool cannot tell markup from prose below it`,
+    `a <${kind}> block opens on line ${open + 1} and is never closed - this tool cannot tell markup from prose below it. Add a </${kind}>, or write it in backticks if you meant to name the tag rather than open a block`,
   );
 }
 

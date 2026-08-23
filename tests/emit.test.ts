@@ -7,6 +7,7 @@ const RTL_OVERRIDE = String.fromCharCode(0x202e);
 const ZERO_WIDTH_SPACE = String.fromCharCode(0x200b);
 const RIGHT_TO_LEFT_MARK = String.fromCharCode(0x200f);
 const BYTE_ORDER_MARK = String.fromCharCode(0xfeff);
+const NO_BREAK_SPACE = String.fromCharCode(0x00a0);
 const CR = String.fromCharCode(13);
 const NUL = String.fromCharCode(0);
 
@@ -57,6 +58,24 @@ describe('escaping', () => {
 
   it('keeps a zero-width ref distinguishable from the plain one', () => {
     expect(safeValue(`real${ZERO_WIDTH_SPACE}.png`)).not.toBe(safeValue('real.png'));
+  });
+
+  /**
+   * The gap the bidi and zero-width work left open. `my shot.png` and the same
+   * name holding a no-break space are two different files, and they printed as
+   * one - so a FAIL naming the second read as a FAIL naming the first, and the
+   * author kept looking at a file the gate was not talking about. This is the
+   * substitution a word processor makes without being asked.
+   */
+  it('escapes a no-break space, which prints as an ordinary one', () => {
+    expect(safeValue(`my${NO_BREAK_SPACE}shot.png`)).toBe(`my${BACKSLASH}xa0shot.png`);
+    expect(safeValue(`my${NO_BREAK_SPACE}shot.png`)).not.toBe(safeValue('my shot.png'));
+  });
+
+  it('escapes the other separators that a reader cannot tell from a space', () => {
+    expect(safeValue(String.fromCharCode(0x2007))).toBe(`${BACKSLASH}u2007`);
+    expect(safeValue(String.fromCharCode(0x202f))).toBe(`${BACKSLASH}u202f`);
+    expect(safeValue(String.fromCharCode(0x3000))).toBe(`${BACKSLASH}u3000`);
   });
 
   it('leaves ordinary text, including non-ASCII, untouched', () => {

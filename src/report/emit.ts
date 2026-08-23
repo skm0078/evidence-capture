@@ -10,10 +10,17 @@
  */
 const MAX_LINE_CHARS = 500;
 const MAX_LINES = 100;
+const MAX_WARNINGS = 5;
 const FIRST_PRINTABLE = 32;
 const DELETE = 127;
 const C1_START = 128;
 const C1_END = 159;
+const NO_BREAK_SPACE = 0x00a0;
+const EN_QUAD = 0x2000;
+const HAIR_SPACE = 0x200a;
+const NARROW_NO_BREAK_SPACE = 0x202f;
+const MEDIUM_MATHEMATICAL_SPACE = 0x205f;
+const IDEOGRAPHIC_SPACE = 0x3000;
 const ARABIC_LETTER_MARK = 0x061c;
 const ZERO_WIDTH_START = 0x200b;
 const ZERO_WIDTH_END = 0x200f;
@@ -35,11 +42,28 @@ const ONE_BYTE = 0xff;
  * Written as code points rather than as characters, so this file stays free of
  * the bytes it exists to neutralise.
  */
+/**
+ * A space that is not the space key. `evidence/my shot.png` and the same name
+ * holding U+00A0 are different files, and they printed identically - so a FAIL
+ * naming the second one read as a FAIL naming the first, and the author kept
+ * looking at a file the gate was not talking about. The no-break space is the
+ * one anyone meets, because that is what a word processor and several chat
+ * clients substitute; the rest of the separators are here so the same gap does
+ * not have to be found twice.
+ */
+const looksLikeSpace = (code: number): boolean =>
+  code === NO_BREAK_SPACE ||
+  (code >= EN_QUAD && code <= HAIR_SPACE) ||
+  code === NARROW_NO_BREAK_SPACE ||
+  code === MEDIUM_MATHEMATICAL_SPACE ||
+  code === IDEOGRAPHIC_SPACE;
+
 function invisible(code: number): boolean {
   return (
     code < FIRST_PRINTABLE ||
     code === DELETE ||
     (code >= C1_START && code <= C1_END) ||
+    looksLikeSpace(code) ||
     code === ARABIC_LETTER_MARK ||
     (code >= ZERO_WIDTH_START && code <= ZERO_WIDTH_END) ||
     (code >= BIDI_EMBEDDING_START && code <= BIDI_EMBEDDING_END) ||
@@ -112,7 +136,19 @@ export function err(text: string): void {
  */
 export function containWarnings(): void {
   process.removeAllListeners('warning');
+  let seen = 0;
   process.on('warning', (warning: Error) => {
+    seen++;
+    // The line cap keeps one warning from burying a verdict; nothing kept a
+    // hundred of them from doing it together. Frontmatter with many collection
+    // keys emits one per key, and each arrives as its own call, so the cap has
+    // to count calls too. The last line printed says the rest were dropped -
+    // being quiet about it would be the failure this whole file exists to stop.
+    if (seen > MAX_WARNINGS) return;
+    if (seen === MAX_WARNINGS) {
+      err('warning: further warnings from this run are not shown');
+      return;
+    }
     const [first = ''] = warning.message.split('\n');
     err(`warning: ${first}`);
   });

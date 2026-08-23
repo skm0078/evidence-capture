@@ -169,7 +169,13 @@ function refsFromTag(tag: Tag, line: number): ImageRef[] {
 
   // Silence here would be the original bug in a new place: a tag that embeds an
   // image the tool could not read is not a post without images.
-  if (out.length === 0) {
+  //
+  // A tag with no attributes at all is the exception, and it is prose. "The
+  // <Image> component wants a width" is how anyone refers to next/image in a
+  // sentence, and an `<img>` carrying nothing embeds nothing - an empty element
+  // displays no image, so there is no claim here to gate. It used to FAIL, with
+  // a remedy telling the author to give their sentence a literal src.
+  if (out.length === 0 && tag.attrs.size > 0) {
     add(`<${tag.name}>`, 'image tag with no src, data-src or srcset this tool can read');
   }
   return out;

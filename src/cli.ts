@@ -139,12 +139,20 @@ function cmdLint(paths: string[]): number {
 
   // Reported as each post is examined, not collected first: whatever went wrong
   // on the last post must not cost the reader the verdicts already reached.
+  // One stream for the whole report.
+  //
+  // Findings went to stdout and the remedies that answer them to stderr, so
+  // redirecting either half left the other half talking about nothing: a FAIL
+  // with no advice, or advice naming a file the reader cannot see. The verdict
+  // is what this command produces, and a produced result belongs on stdout;
+  // stderr is left for the things that are not a report - usage, an unreadable
+  // config, a contained library warning.
   for (const p of paths) {
     const r = lintPost(p, cwd, cfg.outputDir);
     // A CI log full of Node stack traces buries the finding that matters, and
     // an unreadable post must not take the verdict on the others down with it.
     if (r.problem !== undefined) {
-      err(`  FAIL ${safeValue(r.post)}\n${indent(r.problem)}`);
+      out(`  FAIL ${safeValue(r.post)}\n${indent(r.problem)}`);
       unreadable++;
       continue;
     }
@@ -153,12 +161,12 @@ function cmdLint(paths: string[]): number {
   }
 
   if (failing.length > 0) {
-    err(`\n${summarize(failing)}`);
+    out(`\n${summarize(failing)}`);
     printRemedies(failing);
   }
   // Counted apart from the images: telling an author to declare an image in a
   // post that could not be opened is advice about a file that may not exist.
-  if (unreadable > 0) err(`\n${unreadable} post(s) could not be linted.`);
+  if (unreadable > 0) out(`\n${unreadable} post(s) could not be linted.`);
 
   return failing.length + unreadable > 0 ? VIOLATION : CLEAN;
 }

@@ -1,31 +1,12 @@
-import { join, posix } from 'node:path';
+import { checkRef, type ImageFinding } from './check';
 import { UserError } from './errors';
-import { readManifest } from './manifest';
-import { declarationsFrom, type ImageKind } from './read/declarations';
+import { declarationsFrom } from './read/declarations';
 import { readFrontmatter } from './read/frontmatter';
-import { manifestFor, resolveToEvidence, stripLocation } from './resolve';
 import { scanPost } from './scan';
-import type { ImageRef } from './scan/ref';
-import { probe, readTextFile } from './sys/files';
+import { readTextFile } from './sys/files';
 
 export type { ImageKind } from './read/declarations';
-
-/**
- * A failure carries what would fix it. Telling an author to declare an image in
- * frontmatter is wrong advice for one that lives under the evidence directory:
- * the only remedy there is to capture it or move it, and a gate that gives an
- * unfollowable instruction is a gate that gets switched off.
- */
-export type Remedy = 'none' | 'declare' | 'capture' | 'fix';
-
-export interface ImageFinding {
-  ref: string;
-  line: number;
-  kind: ImageKind | 'undeclared';
-  ok: boolean;
-  reason: string;
-  remedy: Remedy;
-}
+export type { ImageFinding, Remedy } from './check';
 
 /**
  * What the gate examined, printed on every verdict.
@@ -39,10 +20,13 @@ export interface ImageFinding {
 export interface Census {
   lineCount: number;
   frontmatter: boolean;
+  /** Distinct destinations, which is what `findings` reports one line each for. */
   total: number;
   withManifest: number;
   declared: number;
   failing: number;
+  /** Embeds beyond the first of a destination already counted in `total`. */
+  repeats: number;
   fenceCount: number;
   ignoredInCode: number;
 }
@@ -60,100 +44,6 @@ export interface LintResult {
    * same run.
    */
   problem?: string;
-}
-
-/**
- * The manifest is opened and validated, not merely counted.
- *
- * A presence check alone meant `touch evidence/anything.json` passed the gate,
- * with no captured run and no image on disk behind it - which falsifies the one
- * claim this tool makes. A failure here is a finding rather than a throw, so a
- * single unreadable manifest cannot take down the verdict on the rest of the
- * post.
- */
-function checkEvidence(ref: ImageRef, repoRoot: string, evidencePath: string): ImageFinding {
-  const base = {
-    ref: ref.ref,
-    line: ref.line,
-    kind: 'undeclared' as const,
-    ok: false,
-    remedy: 'capture' as const,
-  };
-  const manifestPath = manifestFor(evidencePath);
-  const presence = probe(join(repoRoot, manifestPath));
-
-  if (presence === 'absent') {
-    return { ...base, reason: `looks like evidence but has no manifest at ${manifestPath}` };
-  }
-  if (presence === 'unreadable') {
-    return { ...base, reason: `its manifest at ${manifestPath} exists but cannot be read` };
-  }
-
-  try {
-    readManifest(join(repoRoot, manifestPath));
-  } catch (e) {
-    if (!(e instanceof UserError)) throw e;
-    return { ...base, reason: `its manifest at ${manifestPath} is not a valid manifest` };
-  }
-
-  if (probe(join(repoRoot, evidencePath)) !== 'present') {
-    return { ...base, reason: `its manifest at ${manifestPath} exists but ${evidencePath} does not` };
-  }
-  return {
-    ref: ref.ref,
-    line: ref.line,
-    kind: 'evidence',
-    ok: true,
-    reason: 'manifest present',
-    remedy: 'none',
-  };
-}
-
-function checkRef(
-  ref: ImageRef,
-  repoRoot: string,
-  evidenceDir: string,
-  declared: Map<string, ImageKind>,
-): ImageFinding {
-  // An embed this tool could not resolve is reported, never skipped: a source
-  // computed at build time or a reference label with no definition is precisely
-  // a case where the gate must say it cannot check, rather than stay quiet.
-  if (ref.problem !== undefined) {
-    return {
-      ref: ref.ref,
-      line: ref.line,
-      kind: 'undeclared',
-      ok: false,
-      reason: ref.problem,
-      remedy: 'fix',
-    };
-  }
-
-  const evidencePath = resolveToEvidence(ref.ref, evidenceDir);
-  if (evidencePath !== null) return checkEvidence(ref, repoRoot, evidencePath);
-
-  // A declaration is matched against the path a reader fetches, so `hero.jpg`
-  // still covers `hero.jpg?v=2`.
-  const path = stripLocation(ref.ref);
-  const kind = declared.get(ref.ref) ?? declared.get(path) ?? declared.get(posix.basename(path));
-  if (kind !== undefined) {
-    return {
-      ref: ref.ref,
-      line: ref.line,
-      kind,
-      ok: true,
-      reason: `declared ${kind}`,
-      remedy: 'none',
-    };
-  }
-  return {
-    ref: ref.ref,
-    line: ref.line,
-    kind: 'undeclared',
-    ok: false,
-    reason: 'no manifest and not declared as explanation or decoration',
-    remedy: 'declare',
-  };
 }
 
 /**
@@ -178,6 +68,7 @@ function census(findings: ImageFinding[], scan: ReturnType<typeof scanPost>, fm:
     withManifest,
     declared,
     failing,
+    repeats: scan.repeats,
     fenceCount: scan.fenceCount,
     ignoredInCode: scan.ignoredInCode,
   };

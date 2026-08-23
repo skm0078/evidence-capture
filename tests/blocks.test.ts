@@ -143,19 +143,55 @@ describe('markdown inside an HTML block is text, not an embed', () => {
 /**
  * Deliberate, and stated here so the trade is visible rather than assumed.
  *
- * CommonMark lets a code span cross a line break; this tool matches backtick
- * runs within one line only. Crossing would let a stray backtick pair with
- * another one several lines away and blank an embed in between, which is the
- * failure the whole tool exists to prevent. Not crossing costs a report on an
- * image the author can move onto one line.
+ * CommonMark lets a code span cross a line break, and so does this - as far as
+ * the blank line that ends the block a renderer parses inlines within. Matching
+ * inside one line produced a phantom instead: a span broken across a hard wrap
+ * was read as document prose, so the image syntax inside it became a FAIL
+ * naming a file the post does not embed, answered by a printed remedy that
+ * would have had the author declare a file that does not exist.
+ *
+ * The blank line is what makes crossing safe. A stray backtick can now reach
+ * only to the end of its own block, which is exactly as far as a renderer would
+ * let it reach, and whatever it hides is counted as ignored on every run.
  */
-describe('a code span is matched within one line', () => {
-  it('reports an image inside a span written across a line break', () => {
-    expect(refs('text `![a](x.png)\nstill code` more\n')).toEqual(['x.png']);
+describe('a code span is matched within one block', () => {
+  it('ignores an image inside a span written across a line break', () => {
+    expect(refs('text `![a](x.png)\nstill code` more\n')).toEqual([]);
+  });
+
+  it('counts what the wrapped span hid, so the skip is not silent', () => {
+    expect(scan('text `![a](x.png)\nstill code` more\n').ignoredInCode).toBe(1);
   });
 
   it('ignores the same span written on one line', () => {
     expect(refs('text `![a](x.png)` more\n')).toEqual([]);
+  });
+
+  it('does not pair a stray backtick with one in another paragraph', () => {
+    expect(refs('a stray ` backtick\n\n![b](real.png)\n\nand another `\n')).toEqual(['real.png']);
+  });
+
+  it('does not pair a stray backtick with one inside a fence', () => {
+    const text = 'a stray ` backtick and ![b](real.png)\n\n```\ncode `here`\n```\n';
+    expect(refs(text)).toEqual(['real.png']);
+  });
+
+  // A blank line is not the only thing that ends a block, and each of these is
+  // a place a renderer starts parsing inlines afresh.
+  it('does not pair a backtick with one in the next list item', () => {
+    expect(refs('- one `\n- two ![a](real.png) `\n')).toEqual(['real.png']);
+  });
+
+  it('does not pair a backtick in a heading with one on the line below', () => {
+    expect(refs('# a ` heading\ntext ![a](real.png) `\n')).toEqual(['real.png']);
+  });
+
+  it('does not pair a backtick across a change of quote depth', () => {
+    expect(refs('a stray `\n> quoted ![a](real.png) `\n')).toEqual(['real.png']);
+  });
+
+  it('still spans a wrap inside one list item', () => {
+    expect(refs('- one `![a](x.png)\n  still code` two\n')).toEqual([]);
   });
 });
 

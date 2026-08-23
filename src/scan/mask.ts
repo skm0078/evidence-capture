@@ -1,5 +1,5 @@
 import { UserError } from '../errors';
-import { findBlocks } from './blocks';
+import { findBlocks, isHeading, opensNewBlock } from './blocks';
 import { toLines } from './lines';
 import type { Span } from './ref';
 
@@ -33,52 +33,98 @@ function blank(masked: Uint8Array, from: number, to: number): void {
   for (let i = from; i < to && i < masked.length; i++) masked[i] = 1;
 }
 
+const anyMasked = (masked: Uint8Array, from: number, to: number): boolean => {
+  for (let i = from; i < to; i++) if (masked[i] === 1) return true;
+  return false;
+};
+
 /**
- * Backtick runs are matched by length and only within one line.
+ * Unbroken runs of prose lines, which is as far as a code span may reach.
  *
- * CommonMark lets a code span cross a line break, and this deliberately does
- * not. The trade is not symmetric: refusing to cross means an image written
- * inside a code span that straddles two lines is reported, and the author fixes
- * it by putting the span on one line. Crossing means a stray backtick pairs with
- * another one several lines away and blanks whatever is between them - which is
- * an embed the gate then never sees, and no remedy the author can be offered.
- * The first error is a nuisance with a way out; the second is the failure this
- * tool exists to prevent.
+ * A blank line ends the block a renderer parses inlines within, so no code span
+ * can cross one. Nor can one cross into a new list item, a heading, or a change
+ * of block-quote depth - each of those is a block of its own. A line that is
+ * already masked ends a run too: a backtick inside a fence must never pair with
+ * one outside it.
+ */
+function proseRuns(text: string, masked: Uint8Array): Span[] {
+  const runs: Span[] = [];
+  let from = -1;
+  let to = -1;
+  let quote = 0;
+  const close = (): void => {
+    if (from !== -1) runs.push([from, to]);
+    from = -1;
+  };
+
+  for (const line of toLines(text)) {
+    const stop = Math.min(line.end, text.length);
+    if (line.blank || anyMasked(masked, line.start, stop)) {
+      close();
+      continue;
+    }
+    if (from !== -1 && (line.quote !== quote || opensNewBlock(line))) close();
+    if (from === -1) {
+      from = line.start;
+      quote = line.quote;
+    }
+    to = stop;
+    if (isHeading(line)) close();
+  }
+  close();
+  return runs;
+}
+
+/** The end of the next backtick run of exactly `length` before `to`, or -1. */
+function closingRun(text: string, from: number, to: number, length: number): number {
+  let i = from;
+  while (i < to) {
+    if (text[i] !== '`') {
+      i++;
+      continue;
+    }
+    let end = i;
+    while (end < to && text[end] === '`') end++;
+    if (end - i === length) return end;
+    i = end;
+  }
+  return -1;
+}
+
+/**
+ * Backtick runs are matched by length, within one run of prose lines.
+ *
+ * This used to pair within a single line, which is not what CommonMark says: a
+ * code span may cross a hard wrap. The cost was a phantom - a wrapped span was
+ * read as document prose, and the image syntax inside it became a FAIL naming a
+ * file the post does not embed, with a printed remedy that would have had the
+ * author declare a file that does not exist.
+ *
+ * The fear that bought the line rule was a stray backtick pairing with another
+ * "several lines away" and blanking an embed in between. A blank line is the
+ * bound that answers it: a renderer parses inlines one block at a time, so a
+ * span that reaches past a blank line is one no renderer would form either. And
+ * whatever is blanked here is still scanned and counted as ignored, so the trade
+ * is visible on every run rather than silent.
  */
 function maskCodeSpans(text: string, masked: Uint8Array): void {
-  for (const line of toLines(text)) {
-    let i = 0;
-    while (i < line.text.length) {
-      if (line.text[i] !== '`' || masked[line.start + i] === 1) {
+  for (const [runStart, runEnd] of proseRuns(text, masked)) {
+    let i = runStart;
+    while (i < runEnd) {
+      if (text[i] !== '`') {
         i++;
         continue;
       }
       let openEnd = i;
-      while (line.text[openEnd] === '`') openEnd++;
-      const runLength = openEnd - i;
-
-      let j = openEnd;
-      let closeStart = -1;
-      while (j < line.text.length) {
-        if (line.text[j] !== '`') {
-          j++;
-          continue;
-        }
-        let runEnd = j;
-        while (line.text[runEnd] === '`') runEnd++;
-        if (runEnd - j === runLength) {
-          closeStart = runEnd;
-          break;
-        }
-        j = runEnd;
-      }
+      while (openEnd < runEnd && text[openEnd] === '`') openEnd++;
+      const closeStart = closingRun(text, openEnd, runEnd, openEnd - i);
 
       // An unmatched run is literal text, so what follows it stays visible.
       if (closeStart === -1) {
         i = openEnd;
         continue;
       }
-      blank(masked, line.start + i, line.start + closeStart);
+      blank(masked, i, closeStart);
       i = closeStart;
     }
   }

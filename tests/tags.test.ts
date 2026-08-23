@@ -90,4 +90,19 @@ describe('the tag is read the way a browser reads it', () => {
   it('does not read an unclosed angle bracket across a blank line', () => {
     expect(refs('a <b and\n\nthen ![a](real.png)\n')).toEqual(['real.png']);
   });
+
+  /**
+   * Widening the tag set to `<image>` made this more likely, not less: `<Image>`
+   * lowercases to the same name and is how anyone refers to next/image in a
+   * sentence. A tag carrying nothing embeds nothing - an empty element displays
+   * no image - so there is no claim here to check.
+   */
+  it('reads a bare tag name in a sentence as prose, not as an embed', () => {
+    expect(refs('The <Image> component wants a width.\n')).toEqual([]);
+    expect(refs('A plain <img> tag has no such opinion.\n')).toEqual([]);
+  });
+
+  it('still finds the image beside a tag named in prose', () => {
+    expect(refs('An <img> is how ![a](real.png) gets embedded.\n')).toEqual(['real.png']);
+  });
 });

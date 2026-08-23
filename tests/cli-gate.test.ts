@@ -71,7 +71,7 @@ describe('the silent passes are closed end to end', () => {
     const r = run(['lint', 'utf16.md'], dir);
     expectNoCrash(r);
     expect(r.code).toBe(1);
-    expect(r.stderr).toMatch(/not readable as text/);
+    expect(r.stdout).toMatch(/not readable as text/);
   });
 
   it('FAILS a fabricated screenshot embedded with an img tag', () => {
@@ -108,8 +108,8 @@ describe('the advice matches the failure', () => {
     const dir = sandbox({ 'evidence.config.json': CONFIG, 'p.md': '![x](evidence/uncaptured.png)\n' });
     const r = run(['lint', 'p.md'], dir);
     expect(r.code).toBe(1);
-    expect(r.stderr).toMatch(/needs a captured manifest/);
-    expect(r.stderr).not.toMatch(/"hero.jpg": decoration/);
+    expect(r.stdout).toMatch(/needs a captured manifest/);
+    expect(r.stdout).not.toMatch(/"hero.jpg": decoration/);
   });
 });
 
@@ -153,7 +153,7 @@ describe('the summary and the advice match the findings', () => {
     const dir = sandbox({ 'evidence.config.json': CONFIG, 'p.md': UNREADABLE });
     const r = run(['lint', 'p.md'], dir);
     expect(r.code).toBe(1);
-    expect(r.stderr).toMatch(/has to be rewritten before it can be checked/);
+    expect(r.stdout).toMatch(/has to be rewritten before it can be checked/);
   });
 
   // Capturing and declaring are both beside the point for an embed the tool
@@ -161,15 +161,15 @@ describe('the summary and the advice match the findings', () => {
   it('does not call an unreadable embed uncaptured and undeclared', () => {
     const dir = sandbox({ 'evidence.config.json': CONFIG, 'p.md': UNREADABLE });
     const r = run(['lint', 'p.md'], dir);
-    expect(r.stderr).toMatch(/1 image this tool could not read\./);
-    expect(r.stderr).not.toMatch(/neither captured nor declared/);
+    expect(r.stdout).toMatch(/1 image this tool could not read\./);
+    expect(r.stdout).not.toMatch(/neither captured nor declared/);
   });
 
   it('counts the two kinds separately when a post has both', () => {
     const body = `![a](hand-made.png)\n\n${UNREADABLE}`;
     const dir = sandbox({ 'evidence.config.json': CONFIG, 'p.md': body });
     const r = run(['lint', 'p.md'], dir);
-    expect(r.stderr).toMatch(
+    expect(r.stdout).toMatch(
       /1 image neither captured nor declared, 1 image this tool could not read\./,
     );
   });
