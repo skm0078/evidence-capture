@@ -1,5 +1,6 @@
 import { UserError } from '../errors';
-import { columnsFrom, type Line } from './lines';
+import { openItems, opensItem } from './items';
+import { INDENTED_CODE, MAX_BLOCK_INDENT, type Line } from './lines';
 import type { Span } from './ref';
 
 export interface Blocks {
@@ -11,54 +12,25 @@ export interface Blocks {
 }
 
 const FENCE = /^[ \t]*(`{3,}|~{3,})(.*)$/;
-const LIST_MARKER = /^[ \t]*([-+*]|\d{1,9}[.)])([ \t]+|$)/;
 const HTML_BLOCK = /^[ \t]*<(pre|script|style|textarea)(?=[ \t>]|$)/i;
 const HEADING = /^[ \t]*#{1,6}([ \t]|$)/;
-
-const INDENTED_CODE = 4;
-const MAX_BLOCK_INDENT = 3;
-/** Past four columns of spacing CommonMark puts the item's content one column along. */
-const WIDE_MARKER = 5;
 
 /**
  * A line that starts a block of its own rather than continuing the one above.
  * Inlines are parsed one block at a time, so this is as far as a code span or
  * any other inline construct from the line above may reach.
  */
-export const opensNewBlock = (line: Line): boolean =>
-  isHeading(line) || LIST_MARKER.test(line.content);
+export const opensNewBlock = (line: Line): boolean => isHeading(line) || opensItem(line.content);
 
 /** A heading holds one line, so nothing in it continues onto the next. */
 export const isHeading = (line: Line): boolean => HEADING.test(line.content);
-
-/**
- * Where a list item's content starts, or null when the line opens no item.
- *
- * The gap is measured from the column just past the marker, which is where the
- * author's spacing actually begins. Measured from column zero a tab came out
- * one column too wide, so "-<TAB>" set the item's content at column 5 where
- * CommonMark sets it at 4 - and every following line indented by one tab then
- * looked shallower than its own item. It fell out of the item, was read against
- * the margin instead, and four columns at the margin is an indented code block:
- * a post whose images a renderer publishes reported no images at all.
- */
-function itemIndent(line: Line): number | null {
-  const m = LIST_MARKER.exec(line.content);
-  if (m === null) return null;
-  const marker = m[1] ?? '';
-  const spacing = m[2] ?? '';
-  const afterMarker = line.indent + marker.length;
-  const gap = columnsFrom(spacing, afterMarker);
-  const width = spacing === '' || gap >= WIDE_MARKER ? 1 : gap;
-  return afterMarker + width;
-}
 
 /** A backtick fence's info string may not contain a backtick, or `a ` b` opens one. */
 const opensFence = (marker: string, info: string): boolean =>
   !(marker.startsWith('`') && info.includes('`'));
 
 const fenceCloser = (marker: string): RegExp =>
-  new RegExp(`^[ \\t]*${marker.startsWith('`') ? '`' : '~'}{${marker.length},}[ \\t]*$`);
+  new RegExp(`^[ \t]*${marker.startsWith('`') ? '`' : '~'}{${marker.length},}[ \t]*$`);
 
 /**
  * A fence ends at its closing run, or where its container ends: a block quote
@@ -153,10 +125,15 @@ export function findBlocks(lines: Line[]): Blocks {
     }
 
     while (items.length > 0 && line.indent < (items[items.length - 1] ?? 0)) items.pop();
-    const base = items[items.length - 1] ?? 0;
-    const relative = line.indent - base;
 
-    const fence = FENCE.exec(line.content);
+    // The markers come off before the line is read as a block, so an opener
+    // written after one is seen. Everything below then measures against the
+    // item the marker opened rather than against the margin.
+    const opened = openItems(line, items);
+    const base = items[items.length - 1] ?? 0;
+    const relative = opened.indent - base;
+
+    const fence = FENCE.exec(opened.content);
     const marker = fence?.[1];
     if (marker !== undefined && relative <= MAX_BLOCK_INDENT && opensFence(marker, fence?.[2] ?? '')) {
       const close = endOfFence(lines, i, marker, base, line.quote);
@@ -167,7 +144,7 @@ export function findBlocks(lines: Line[]): Blocks {
       continue;
     }
 
-    const html = HTML_BLOCK.exec(line.content)?.[1]?.toLowerCase();
+    const html = HTML_BLOCK.exec(opened.content)?.[1]?.toLowerCase();
     if (html !== undefined && relative <= MAX_BLOCK_INDENT) {
       const close = endOfHtmlBlock(lines, i, html, line.quote);
       // Only `<pre>` keeps its tags live: a browser parses an `<img>` inside one
@@ -179,7 +156,9 @@ export function findBlocks(lines: Line[]): Blocks {
     }
 
     // Indentation cannot open a code block in the middle of a paragraph, so a
-    // wrapped sentence is not mistaken for one.
+    // wrapped sentence is not mistaken for one. `openItems` declines a marker
+    // that is itself four columns in, so a line that reaches here indented that
+    // far is code whether or not it looks like an item.
     if (!paragraph && relative >= INDENTED_CODE) {
       const close = endOfIndented(lines, i, base);
       opaque.push(spanOf(lines, i, close));
@@ -187,9 +166,9 @@ export function findBlocks(lines: Line[]): Blocks {
       continue;
     }
 
-    const item = itemIndent(line);
-    if (item !== null) items.push(item);
-    paragraph = !HEADING.test(line.content);
+    // An item with nothing after its marker opens no paragraph for the line
+    // below to continue.
+    paragraph = opened.content.trim() !== '' && !HEADING.test(opened.content);
     i++;
   }
 

@@ -1,6 +1,20 @@
 const TAB_STOP = 4;
 const MAX_QUOTE_INDENT = 4;
 
+// The column thresholds CommonMark states its block rules in terms of. They sit
+// with the column arithmetic because the block walker and the list-item rule
+// both measure against them, and the two drifting apart is what let a fence and
+// the item holding it disagree about which column either one started at.
+
+/** Four columns past its container opens a code block. */
+export const INDENTED_CODE = 4;
+
+/** A fence, an HTML block or a list marker may carry at most three. */
+export const MAX_BLOCK_INDENT = 3;
+
+/** Past four columns of spacing CommonMark puts the item's content one column along. */
+export const WIDE_MARKER = 5;
+
 export interface Line {
   /** The line as the document has it, without its terminator. */
   text: string;

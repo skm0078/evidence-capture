@@ -237,3 +237,46 @@ describe('an unclosed comment marker mid-sentence is prose', () => {
     expect(refs('<!-- ![a](x.png) -->\n\n![b](real.png)\n')).toEqual(['real.png']);
   });
 });
+
+/**
+ * The other half of the same rule, and the dangerous half.
+ *
+ * The previous pass answered a mid-sentence opener with no closer anywhere. The
+ * case it left open is a post that has both: a sentence naming the opener, and a
+ * genuine draft note further down. Those two paired across everything between
+ * them, so a screenshot with no manifest and no declaration was blanked and the
+ * gate reported success on a post that publishes it.
+ *
+ * A renderer would not pair them. Inlines are parsed one block at a time, so a
+ * mid-line opener reaches no further than the block it sits in - and a marker
+ * that pairs with nothing is text, which is exactly what a renderer publishes.
+ */
+describe('a comment marker in prose does not pair with a real one below it', () => {
+  const post = [
+    'A comment opens with <!-- and closes with the matching marker.',
+    '',
+    '![shot](undeclared.png)',
+    '',
+    '<!-- draft note: rewrite this section -->',
+    '',
+  ].join('\n');
+
+  it('reports the image between the sentence and the real comment', () => {
+    expect(refs(post)).toEqual(['undeclared.png']);
+  });
+
+  it('still masks the real comment further down', () => {
+    const withImage = post.replace('draft note: rewrite this section', '![d](drafted.png)');
+    expect(refs(withImage)).toEqual(['undeclared.png']);
+  });
+
+  // The bound is the block, not the line. A comment written across a hard wrap
+  // inside one paragraph is a comment, and the image in it is not published.
+  it('still pairs a comment wrapped inside one paragraph', () => {
+    expect(refs('Some text <!-- a note\n![a](x.png) still note --> done.\n')).toEqual([]);
+  });
+
+  it('does not pair across two list items, which are two blocks', () => {
+    expect(refs('- one <!-- note\n- two ![a](real.png) --> three\n')).toEqual(['real.png']);
+  });
+});

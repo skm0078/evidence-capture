@@ -48,6 +48,10 @@ images:
 **`evidence` is not**, because that is the claim a manifest exists to back.
 Silence is not a pass: an undeclared image with no manifest fails.
 
+An `images:` key with nothing under it declares nothing — it is what is left
+after copying the block above and deleting the examples, and it reads the same
+as having no key at all rather than refusing the post.
+
 Some embeds cannot be resolved here at all — an MDX `<Image src={heroImage} />`
 is resolved by a bundler, and a reference-style image whose label has no
 definition points at nothing. Those are reported rather than skipped, and they
@@ -88,10 +92,16 @@ Edit those bytes and the digest changes, which is a declaration going stale
 rather than a declaration silently covering a different image.
 
 Image refs inside code are not embeds. Fenced blocks — including ones indented
-under a list item, with tabs or with spaces, or written inside a block quote —
-four-space indented blocks, inline code spans, HTML comments, and markdown
-written inside a `<pre>` or `<script>` block are all skipped, and the number
-skipped is printed, so a skip is never silent.
+under a list item, with tabs or with spaces, written inside a block quote, or
+opened on the marker line itself as `` - ```bash `` — four-space indented
+blocks, inline code spans, HTML comments, and markdown written inside a `<pre>`
+or `<script>` block are all skipped, and the number skipped is printed, so a
+skip is never silent.
+
+A code span and an inline `<!--` reach only to the end of the block they sit in,
+because that is as far as any renderer parses inlines at a time. A sentence
+naming the comment opener therefore stays a sentence: it cannot pair with a real
+`<!-- draft note -->` further down and blank an embed between the two.
 
 An evidence claim is checked rather than counted: the manifest is opened and
 validated against its schema, and the image file itself has to exist. A

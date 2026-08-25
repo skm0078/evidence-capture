@@ -206,3 +206,36 @@ describe('the census counts what it says it counts', () => {
     expect(c).toMatchObject({ total: 0, ignoredInCode: 2 });
   });
 });
+
+/**
+ * The remedy this tool prints is a frontmatter block with two example entries in
+ * it. Delete the examples, as an author with nothing to declare would, and what
+ * is left is `images:` on its own - which used to refuse the entire post, its
+ * captured evidence along with everything else. The gate taught a shape it then
+ * rejected.
+ */
+describe('an images key left empty does not refuse the post', () => {
+  const captured = '![t](evidence/tests-passing.png)\n';
+
+  it('passes a post whose only image is manifest-backed', () => {
+    const r = lintPost(post(`---\ntitle: t\nimages:\n---\n\n${captured}`), root);
+    expect(r.problem).toBeUndefined();
+    expect(r.ok).toBe(true);
+    expect(r.census).toMatchObject({ total: 1, withManifest: 1, failing: 0 });
+  });
+
+  it('reaches the same verdict as the empty mapping that always passed', () => {
+    const bare = lintPost(post(`---\nimages:\n---\n\n${captured}`), root);
+    const empty = lintPost(post(`---\nimages: {}\n---\n\n${captured}`), root);
+    expect(bare.ok).toBe(empty.ok);
+    expect(bare.census).toEqual(empty.census);
+  });
+
+  // Empty means undeclared, not exempt. The gate must still fail what nothing
+  // backs, or the remedy block would become a way of switching it off.
+  it('still FAILS an undeclared image under an empty images key', () => {
+    const r = lintPost(post('---\nimages:\n---\n\n![a](hand-made.png)\n'), root);
+    expect(r.ok).toBe(false);
+    expect(r.findings[0]?.remedy).toBe('declare');
+  });
+});

@@ -187,3 +187,27 @@ describe('remedies', () => {
   });
 });
 
+/**
+ * Silence is not a pass, and this is the shape that produced one. A sentence
+ * naming the comment opener paired with a genuine draft note further down the
+ * post, and the undeclared screenshot between them was blanked - so the census
+ * said no images and the gate exited 0 on a post that publishes one.
+ */
+describe('a comment marker in prose cannot blank an embed below it', () => {
+  const body = [
+    'A comment opens with <!-- and closes with the matching marker.',
+    '',
+    '![shot](hand-made.png)',
+    '',
+    '<!-- draft note: tighten this -->',
+    '',
+  ].join('\n');
+
+  it('FAILS the post rather than reporting no images', () => {
+    const r = lintPost(post(body), root);
+    expect(r.ok).toBe(false);
+    expect(r.census?.total).toBe(1);
+    expect(r.findings.map((f) => f.ref)).toEqual(['hand-made.png']);
+  });
+});
+

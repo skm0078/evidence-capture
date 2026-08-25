@@ -151,21 +151,30 @@ describe('lintPost on a post it cannot read', () => {
     expect(p).toMatch(/"explanation" or "decoration"/);
   });
 
-  it('names the images key when the mapping is a list', () => {
-    expect(problem('---\nimages:\n  - "d.png"\n---\n\n![d](d.png)')).toBe(
-      'images  got array, expected object',
-    );
+  // The message names a fix, the way every other refusal in this tool does. It
+  // used to stop at "expected object", which states the mismatch and leaves the
+  // author to invent the shape that would satisfy it.
+  it('names the images key and the shape it wanted when the mapping is a list', () => {
+    const p = problem('---\nimages:\n  - "d.png"\n---\n\n![d](d.png)');
+    expect(p).toMatch(/^images {2}got array,/);
+    expect(p).toContain('"path.png: decoration"');
+    expect(p).toContain('remove the images key');
   });
 
-  it('names the images key when the mapping is a bare string', () => {
-    expect(problem('---\nimages: "d.png"\n---\n\n![d](d.png)')).toBe(
-      'images  got string, expected object',
-    );
+  it('names the same fix when the mapping is a bare string', () => {
+    const p = problem('---\nimages: "d.png"\n---\n\n![d](d.png)');
+    expect(p).toMatch(/^images {2}got string,/);
+    expect(p).toContain('remove the images key');
   });
 
-  // The near-miss of the guard that already returns {} for an absent key.
-  it('names the images key when it is present but empty', () => {
-    expect(problem('---\nimages:\n---\n\n![d](d.png)')).toBe('images  got null, expected object');
+  // No longer a refusal. `images:` with nothing under it declares nothing, which
+  // is what an absent key already meant, so the post is linted and its image is
+  // judged on its own merits rather than taken down with the frontmatter.
+  it('lints a post whose images key is present but empty', () => {
+    const r = lintPost(post('---\nimages:\n---\n\n![d](d.png)'), root);
+    expect(r.problem).toBeUndefined();
+    expect(r.findings.map((f) => f.ref)).toEqual(['d.png']);
+    expect(r.ok).toBe(false);
   });
 
   it('names the image whose value is a nested mapping', () => {

@@ -156,23 +156,46 @@ function opensLine(text: string, at: number): boolean {
   return /^[ \t>]*$/.test(text.slice(start, at));
 }
 
-/** A commented-out image is not an embed on any platform this tool targets. */
+/** How far an inline construct starting at `at` is allowed to reach. */
+function blockEnd(runs: readonly Span[], text: string, at: number): number {
+  for (const [from, to] of runs) if (at >= from && at < to) return to;
+  // A line carrying something already masked belongs to no run, and its own end
+  // is as far as anything on it could have reached anyway.
+  const nl = text.indexOf('\n', at);
+  return nl === -1 ? text.length : nl + 1;
+}
+
+/**
+ * A commented-out image is not an embed on any platform this tool targets.
+ *
+ * Where the opener sits decides what it is, and each answer has its own reach.
+ * Beginning a line, `<!--` opens an HTML block: it runs to the first `-->`
+ * anywhere below, across blank lines, and with no closer at all this tool
+ * genuinely cannot tell comment from prose and refuses. Mid-line it is inline
+ * raw HTML instead, and an inline reaches only to the end of its own block,
+ * because one block at a time is as far as a renderer parses inlines.
+ *
+ * That bound is the point. A sentence naming the opener - "a comment opens with
+ * <!-- and closes with the matching marker" - used to pair with a genuine
+ * `<!-- draft note -->` further down the post, and everything between the two
+ * was blanked: an embedded screenshot with no manifest and no declaration
+ * vanished, and the gate passed the post. Unpaired, the sentence is what a
+ * renderer publishes it as - characters - and the real comment below still masks
+ * itself.
+ */
 function maskComments(text: string, masked: Uint8Array): void {
   const visible = render(text, masked, false);
+  const runs = proseRuns(text, masked);
   let from = 0;
   for (;;) {
     const open = visible.indexOf('<!--', from);
     if (open === -1) return;
+    const opensBlock = opensLine(visible, open);
     const close = visible.indexOf('-->', open + 4);
-    if (close === -1) {
-      // Where it sits decides what it is. Beginning a line, `<!--` opens an HTML
-      // block that runs to the end of the document, and with no closer anywhere
-      // this tool genuinely cannot tell comment from prose below it. Mid-line it
-      // is inline raw HTML instead, and inline raw HTML with no closer is not
-      // markup at all - a renderer publishes the characters, so "a comment opens
-      // with <!--" is a sentence, and refusing the post over it would be the
-      // gate failing ordinary writing.
-      if (!opensLine(visible, open)) {
+    const paired = close !== -1 && (opensBlock || close + 3 <= blockEnd(runs, text, open));
+
+    if (!paired) {
+      if (!opensBlock) {
         from = open + 4;
         continue;
       }
